@@ -7,7 +7,7 @@
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.5.1';
+const APP_VER = '1.6.0';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -163,7 +163,8 @@ function dayCands(F, G, key) {
       if (l.st !== 'open' || l.safeZe || /\bTBD\b/i.test((l.gl || '') + ' ' + (l.lb || ''))) return;   // jogo com jogadores ainda por definir
       const t0 = new Date(l.d).getTime(); if (!(t0 > now + 10 * 60e3) || dayOf(l.d) !== key) return;
       const J = judge(G, mk, l), old = f.t && now - f.t > STALE_H * 3600e3;
-      out.push(Object.assign({}, l, J, { mi: mk, M: MI[mk], why: old ? `dados do ${MI[mk].n} com mais de ${STALE_H} h: toca em ↻ para atualizar` : J.weak ? 'zona fraca: este Mister falha aqui mais do que promete' : J.pb < CFG.minLeg ? `abaixo de ${pct(CFG.minLeg)} depois do filtro` : null }));
+      const PJ = pmJudge(l, mk, J.pb); J.pb = PJ.pb; J.pm = PJ.pm;
+      out.push(Object.assign({}, l, J, { mi: mk, M: MI[mk], why: old ? `dados do ${MI[mk].n} com mais de ${STALE_H} h: toca em ↻ para atualizar` : J.weak ? 'zona fraca: este Mister falha aqui mais do que promete' : J.pm && J.pm.cut ? `mercado discorda: o Polymarket dá ${pct(J.pm.p)} e o ${MI[mk].n} ${pct(l.p)}` : J.pb < CFG.minLeg ? `abaixo de ${pct(CFG.minLeg)} depois do filtro` : null }));
     });
   });
   return out.sort((a, b) => b.pb - a.pb);
@@ -189,10 +190,10 @@ function playSlip(d, on) { const s = SLIPS[d]; if (!s) return; if (on) s.played 
 function snapshot(C, S, d) {
   const now = Date.now();
   if (!slipLocked(d) && S.legs.length) SLIPS[d] = { t: now, p: r3(S.p), legs: S.legs.map(c => ({ mi: c.mi, id: c.id, lb: c.lb, gl: c.gl, d: c.d, p: c.p, pb: r3(c.pb), odd: c.odd, est: c.est })) };
-  C.filter(c => !c.why).forEach(c => { const k = c.mi + '|' + c.id; if (!PASS[k] && new Date(c.d).getTime() > now) PASS[k] = { mi: c.mi, id: c.id, d: c.d, pb0: r3(c.pb0), t: now }; });
+  C.filter(c => !c.why).forEach(c => { const k = c.mi + '|' + c.id; if (!PASS[k] && new Date(c.d).getTime() > now) PASS[k] = { mi: c.mi, id: c.id, d: c.d, pb0: r3(c.pb0), p0: c.p, pm: c.pm || null, t: now }; else if (PASS[k] && c.pm && !PASS[k].pm) PASS[k].pm = c.pm; });
   const pk = Object.keys(PASS); if (pk.length > 1500) pk.sort((a, b) => PASS[a].t - PASS[b].t).slice(0, pk.length - 1500).forEach(k => delete PASS[k]);
   LS.set('pass', PASS);
-  C.filter(c => c.why).forEach(c => { const k = c.mi + '|' + c.id; if (!CUTS[k]) CUTS[k] = { mi: c.mi, id: c.id, lb: c.lb, gl: c.gl, d: c.d, p: c.p, pb: r3(c.pb), why: c.why, t: now }; });
+  C.filter(c => c.why).forEach(c => { const k = c.mi + '|' + c.id; if (!CUTS[k]) CUTS[k] = { mi: c.mi, id: c.id, lb: c.lb, gl: c.gl, d: c.d, p: c.p, pb: r3(c.pb), why: c.why, pm: c.pm || null, t: now }; });
   const ks = Object.keys(CUTS); if (ks.length > 600) ks.sort((a, b) => CUTS[a].t - CUTS[b].t).slice(0, ks.length - 600).forEach(k => delete CUTS[k]);
   const ss = Object.keys(SLIPS).sort(); if (ss.length > 200) ss.slice(0, ss.length - 200).forEach(k => delete SLIPS[k]);
   LS.set('slips', SLIPS); LS.set('cuts', CUTS);
@@ -206,6 +207,117 @@ function slipResult(F, S) {
 
 /* ---------- tudo calculado de uma vez ---------- */
 let STATE = null;
+/* =====================================================================
+   🏛️ FILTRO FINAL · POLYMARKET
+   O preço no Polymarket é a probabilidade que o dinheiro apostado dá a cada resultado. O Mister Mi lê-o de 25 em
+   25 minutos e publica-o (polymarket.json). Estudo às cegas com 264 palpites do Zé (21/11–03/12):
+     · Zé de acordo ou abaixo do mercado → acertou 84–89%
+     · Zé 3+ pontos acima do mercado     → acertou ~59% (prometia 78%)
+     · jogos com menos de 50 mil $ apostados → 67% (prometia 76%)
+   Regras: 3+ pontos acima do mercado = fora do boletim; pouco volume = −3 pontos na confiança; a promessa nunca
+   passa o mercado + 3 pontos. Sem dados do Polymarket, nada muda.
+   ===================================================================== */
+const PM_URL = 'https://raw.githubusercontent.com/juliomcm-tech/mister-mi/data/polymarket.json';
+const PM_GAP = 0.03, PM_LOWVOL = 50000, PM_MAXAGE_H = 3;
+let PM = LS.get('pm', null);
+const MI_SPORT = { ze: 'football', to: 'basketball', gi: 'hockey', lu: 'american_football', ko: 'mma', vi: 'tennis' };
+async function fetchPM() {
+  try {
+    const r = await fetch(PM_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (!j || !Array.isArray(j.games)) throw new Error('formato');
+    const now = Date.now();
+    const games = j.games.filter(g => { const t = Date.parse(g.start); return t > now - 6 * 3600e3 && t < now + 48 * 3600e3; })
+      .map(g => ({ s: g.sport, t: g.teams, d: g.start, v: g.volume, ml: g.ml, sp: (g.spreads || []).slice().sort((a, b) => (b.vol || 0) - (a.vol || 0)).slice(0, 40), tt: g.totals || [], b: g.btts }));
+    PM = { at: j.updated_at, st: j.status, fetched: now, games };
+    try { LS.set('pm', PM); } catch (e) { PM.games = games.slice(0, 400); try { LS.set('pm', PM); } catch (e2) {} }
+    return true;
+  } catch (e) { if (PM) PM.err = String(e.message || e); return false; }
+}
+const pmFresh = () => !!(PM && PM.at && Date.now() - Date.parse(PM.at) < PM_MAXAGE_H * 3600e3);
+const NAME_AB = { man: 'manchester', utd: 'united', spurs: 'tottenham', nottm: 'nottingham', wolves: 'wolverhampton', sheff: 'sheffield', qpr: 'queens park rangers', psg: 'paris saint germain', gladbach: 'monchengladbach', bayern: 'bayern munchen', inter: 'internazionale' };
+const NAME_STOP = new Set('fc afc cf sc ac ssc as ss us fk sk bk club de cd ud sd rc rcd sv vfl vfb tsg fsv hsc ca cs aj ogc the and calcio 1'.split(' '));
+function nameToks(s) {
+  const t = String(s || '').replace(/[łŁ]/g, 'l').replace(/[øØ]/g, 'o').replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).map(x => NAME_AB[x] || x).join(' ').split(' ');
+  const k = t.filter(x => x && !NAME_STOP.has(x));
+  return k.length ? k : t.filter(Boolean);                            // «Club América»: sem palavras próprias, fica tudo
+}
+function nameSim(a, b) {
+  const A = nameToks(a), B = nameToks(b); if (!A.length || !B.length) return 0;
+  const sa = A.join(' '), sb = B.join(' ');
+  if (sa === sb) return 1;
+  if ((' ' + sb + ' ').includes(' ' + sa + ' ') || (' ' + sa + ' ').includes(' ' + sb + ' ')) return 0.95;
+  const la = A[A.length - 1], lb = B[B.length - 1];
+  if (la === lb && la.length >= 4) return 0.9;                      // «Celtics» / «Boston Celtics»; «C. Alcaraz» / «Carlos Alcaraz»
+  if (A.length && B.length && A[0].length >= 4 && A[0] === B[0]) return 0.8;
+  const bg = s => { const o = new Map(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); o.set(k, (o.get(k) || 0) + 1); } return o; };
+  const x = bg(sa.replace(/ /g, '')), y = bg(sb.replace(/ /g, '')); let inter = 0, tot = 0;
+  x.forEach((v, k) => { inter += Math.min(v, y.get(k) || 0); tot += v; }); y.forEach(v => tot += v);
+  return tot ? 2 * inter / tot : 0;
+}
+/* jogo do Polymarket para uma seleção: mesmo desporto, mesma hora (±20 min; ténis/MMA ±6 h) e as duas equipas */
+function pmGame(l, mi) {
+  if (!PM || !PM.games || !pmFresh()) return null;
+  const sport = MI_SPORT[mi], names = String(l.gl || '').split(/\s+[–-]\s+/); if (!sport || names.length !== 2) return null;
+  const t0 = Date.parse(l.d), tol = (sport === 'tennis' || sport === 'mma' ? 6 * 60 : 20) * 60e3;
+  let best = null;
+  PM.games.forEach(g => {
+    if (g.s !== sport || !g.t || g.t.length !== 2 || Math.abs(Date.parse(g.d) - t0) > tol) return;
+    if (Date.parse(g.d) <= Date.parse(PM.at)) return;                  // já tinha começado na leitura: preço «ao vivo», não serve
+    const d = Math.min(nameSim(names[0], g.t[0]), nameSim(names[1], g.t[1])), s = Math.min(nameSim(names[0], g.t[1]), nameSim(names[1], g.t[0]));
+    const sc = Math.max(d, s); if (sc < 0.75) return;
+    if (!best || sc > best.sc) best = { g, sc, flip: s > d };
+  });
+  return best;
+}
+/* probabilidade do Polymarket para a seleção (ou null se esse mercado não existir lá) */
+function pmProb(l, mi) {
+  const B = pmGame(l, mi); if (!B) return null;
+  const g = B.g, side = i => g.t[B.flip ? 1 - i : i];                 // nome no Polymarket da equipa 0 (casa/A) ou 1 (fora/B)
+  const mlP = name => { if (!g.ml) return null; const k = Object.keys(g.ml).find(k => k !== 'q' && k !== 'vol' && k !== 'draw' && nameSim(k, name) >= 0.75); return k ? g.ml[k] : null; };
+  const out = (p, q, vol) => p == null ? null : { p: Math.max(0.001, Math.min(0.999, p)), q: q ? 1 : 0, vol: g.v || vol || 0, title: g.t.join(' – ') };
+  const mlQ = g.ml ? g.ml.q : 0;
+  if (mi === 'ze') {
+    const k = l.mk, h = mlP(side(0)), a = mlP(side(1)), x = g.ml ? g.ml.draw : null;
+    const P = { '1': h, '2': a, 'X': x };
+    if (/^[12X]$/.test(k)) return out(P[k], mlQ);
+    if (/^(1X|X2|12)$/.test(k)) { const v = k.split('').map(c => P[c]); return v.includes(null) || v.includes(undefined) ? null : out(v[0] + v[1], mlQ); }
+    const t = String(k).match(/^([OU])(\d+(?:\.\d+)?)$/);
+    if (t) { const m = (g.tt || []).find(x => Math.abs(x.line - +t[2]) < 1e-6); return m ? out(t[1] === 'O' ? m.over : 1 - m.over, m.q) : null; }
+    if (k === 'BTTS' && g.b) return out(g.b.yes, g.b.q);
+    return null;
+  }
+  const sel = String(l.sel || ''), idx = mi === 'ko' ? (sel === 'A' ? 0 : sel === 'B' ? 1 : -1) : mi === 'vi' ? (sel === 'a' ? 0 : sel === 'b' ? 1 : -1) : (sel === 'h' ? 0 : sel === 'a' ? 1 : -1);
+  const twoWay = { ze: 0, to: 1, gi: 1, lu: 1, ko: 1, vi: 1 }[mi];
+  if (l.mk === 'ml' && idx >= 0 && twoWay && !(g.ml && g.ml.draw != null)) return out(mlP(side(idx)), mlQ);
+  const spreadMk = { to: 'sp', lu: 'sp', gi: 'pl', vi: 'hg' }[mi];
+  if (l.mk === spreadMk && idx >= 0 && l.line != null) {
+    const team = side(idx), other = side(1 - idx), L = +l.line;
+    const m = L < 0 ? (g.sp || []).find(s => Math.abs(s.line - L) < 1e-6 && nameSim(s.team, team) >= 0.75) : (g.sp || []).find(s => Math.abs(s.line + L) < 1e-6 && nameSim(s.team, other) >= 0.75);
+    return m ? out(L < 0 ? m.p : 1 - m.p, m.q) : null;
+  }
+  const totMk = { to: 'tot', lu: 'tot', gi: 'tto', ko: 'tr', vi: 'tg' }[mi];
+  if (l.mk === totMk && (sel === 'o' || sel === 'u') && l.line != null) {
+    const m = (g.tt || []).find(x => Math.abs(x.line - +l.line) < 1e-6);
+    return m ? out(sel === 'o' ? m.over : 1 - m.over, m.q) : null;
+  }
+  return null;                                                         // mercados de 60 min (hóquei), método (MMA)… não existem lá
+}
+function pmJudge(l, mi, pb) {
+  const m = pmProb(l, mi); if (!m) return { pm: null, pb };
+  const gap = l.p - m.p, low = mi === 'ze' && m.vol > 0 && m.vol < PM_LOWVOL;   // só no futebol: no ténis/NBA o pouco volume não piorou o acerto (estudo de 03/12)
+  let nb = m.q ? Math.min(pb, m.p + PM_GAP) : pb; if (low) nb -= 0.03;   // preço pouco fiável não puxa a confiança para baixo
+  return { pm: { p: r3(m.p), q: m.q, vol: Math.round(m.vol), gap: r3(gap), low, cut: m.q && gap >= PM_GAP }, pb: Math.max(0, nb) };
+}
+function pmStats() {
+  const F = STATE ? STATE.F : feeds(), cut = [], ok = [];
+  Object.values(CUTS).forEach(c => { if (!c.pm || !c.pm.cut) return; const st = legSt(F, c.mi, c.id); if (st === 'won' || st === 'lost') cut.push({ w: st === 'won', p: c.p, m: c.pm.p }); });
+  Object.values(PASS).forEach(x => { if (!x.pm) return; const st = legSt(F, x.mi, x.id); if (st === 'won' || st === 'lost') ok.push({ w: st === 'won', p: x.p0 || x.pb0, m: x.pm.p }); });
+  const agg = a => a.length ? { n: a.length, hit: a.filter(x => x.w).length / a.length, prom: a.reduce((s, x) => s + x.p, 0) / a.length, mkt: a.reduce((s, x) => s + x.m, 0) / a.length } : { n: 0 };
+  return { cut: agg(cut), ok: agg(ok) };
+}
 function compute() {
   const F = feeds(); learn(F); const G = groupStats(F), D = {};
   [0, 1].forEach(off => { const k = dayKey(off), C = dayCands(F, G, k), S = buildSlip(C); snapshot(C, S, k); D[off] = { k, C, S }; });
@@ -252,9 +364,11 @@ async function refreshAll() {
       const r = await runMister(M, s => setUpd(`⏳ ${M.n}: ${s}…`));
       res[M.k] = r; LS.set('run_' + M.k, { t: Date.now(), ok: r.ok, msg: r.msg });
     }
+    setUpd('⏳ Polymarket: a ler o mercado…');
+    const pmOk = await fetchPM(); res.pm = { ok: pmOk };
     LS.set('last', Date.now());
     compute();
-    const ok = Object.values(res).filter(r => r.ok).length, n = Object.keys(res).length;
+    const ok = Object.entries(res).filter(([k, r]) => k !== 'pm' && r.ok).length, n = Object.keys(res).filter(k => k !== 'pm').length;
     toast(`Atualizado: ${ok} de ${n} Misters${ok < n ? ' (vê em «Misters» quais falharam)' : ''} · hoje ${STATE.D[0].C.length} seleções, amanhã ${STATE.D[1].C.length}`, 4500);
   } catch (e) { toast('❌ ' + esc(e.message || e)); }
   finally { BUSY = false; document.body.classList.remove('busy'); if (btn) btn.classList.remove('spin'); render(); }

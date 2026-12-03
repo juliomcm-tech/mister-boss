@@ -55,11 +55,28 @@ function render() {
 }
 
 /* ---------- INÍCIO: o Boletim do Boss ---------- */
+/* etiqueta do filtro final (Polymarket) em cada seleção */
+function pmTag(c) {
+  const m = c.pm; if (!m) return '';
+  const v = m.vol >= 1e6 ? (m.vol / 1e6).toFixed(1).replace('.', ',') + ' M$' : Math.round(m.vol / 1000) + ' mil $';
+  const how = m.cut ? `<b class="neg">🔻 mercado discorda</b>` : m.gap <= -0.03 ? `<b class="pos">✅ mercado ainda mais confiante</b>` : `<b class="pos">✅ mercado confirma</b>`;
+  return `<div class="small" style="margin-top:2px">${how} · Polymarket ${pct(m.p)} · ${v} apostados${m.low ? ' · <b style="color:#c77d00">⚠️ pouco volume</b>' : ''}${!m.q ? ' · <span class="muted">preço pouco fiável</span>' : ''}</div>`;
+}
+function pmBlock() {
+  const S = pmStats(), st = PM && PM.at ? `última leitura às ${hhmm(PM.at)} · ${PM.games ? PM.games.length : 0} jogos` : 'ainda sem leitura';
+  const all = Object.values((STATE && STATE.D) || {}).flatMap(d => d.C || []), wm = all.filter(c => c.pm).length;
+  const cov = all.length ? ` Hoje e amanhã, ${wm} de ${all.length} seleções têm mercado no Polymarket (as outras passam só pelos filtros do Boss).` : '';
+  const row = (t, a) => a.n ? `<div class="why"><span>${t}</span><b>${pct(a.hit)} <span class="muted small">(${a.n}; prometiam ${pct(a.prom)}, mercado ${pct(a.mkt)})</span></b></div>` : `<div class="why"><span>${t}</span><b class="muted">sem resultados ainda</b></div>`;
+  return `<div class="pn">${pnH('🏛️ Filtro final · Polymarket', pmFresh() ? '<span class="pos">ligado</span>' : '<span class="neg">sem dados recentes</span>')}
+    <div class="small">O preço no Polymarket é a probabilidade que o dinheiro apostado dá. Quando um Mister promete 3 ou mais pontos acima do mercado, a seleção sai do boletim. Em jogos de futebol com menos de 50 mil $ apostados, a confiança desce 3 pontos. ${esc(st)}.${cov}</div>
+    ${row('Seleções que o mercado confirmou', S.ok)}${row('Seleções cortadas pelo mercado (se tivessem entrado)', S.cut)}
+    <div class="small muted" style="margin-top:6px">No estudo às cegas (264 palpites do Zé): com o mercado de acordo acertou 84–89%; com o Zé 3+ pontos acima, 59%. Noutro teste (1887 jogos de ténis, NBA, NHL, NFL, UFC e Euroliga): quando o Polymarket dava 75%, acertou 75%; quando dava 85%, acertou 85%.</div></div>`;
+}
 function legRow(c, opts) {
   const o = opts || {};
   return `<div class="leg ${c.why ? 'cut' : ''}" style="grid-template-columns:auto 1fr auto">${mdot(c.M || MI[c.mi], 34)}
     <div style="min-width:0"><div class="t">${esc(c.lb)}</div><div class="small" style="font-weight:600;color:var(--blue)">${ic('clock')} ${dayLbl(c.d)} · ${hhmm(c.d)}${new Date(c.d).getHours() < DAY_CUT ? ' 🌙 madrugada' : ''}</div><div class="g">${esc(c.gl)} · ${esc(c.mkn || '')}${c.seg ? ' · ' + esc(segKey(c.seg)) : ''}</div>
-    <div class="p">${esc((c.M || MI[c.mi]).n.replace('Mister ', ''))} ${pct(c.p)}${c.pb != null && Math.abs(c.pb - c.p) >= 0.005 ? ` → <b>Boss ${pct(c.pb)}</b>` : c.pb != null ? ' · Boss confirma' : ''}${c.why ? ` · <span class="neg">cortada: ${esc(c.why)}</span>` : ''}</div></div>
+    <div class="p">${esc((c.M || MI[c.mi]).n.replace('Mister ', ''))} ${pct(c.p)}${c.pb != null && Math.abs(c.pb - c.p) >= 0.005 ? ` → <b>Boss ${pct(c.pb)}</b>` : c.pb != null ? ' · Boss confirma' : ''}${c.why ? ` · <span class="neg">cortada: ${esc(c.why)}</span>` : ''}</div>${pmTag(c)}</div>
     <div class="o" style="text-align:right">${c.odd && !c.est ? odd2(c.odd) : '<span class="muted small">odd<br>Betano</span>'}</div></div>`;
 }
 function pastSlip(k, live) {
@@ -217,6 +234,7 @@ function viewStats() {
       ${B.legs ? attr('Seleções certas', B.legW / B.legs * 100, 'var(--c-green)', `${B.legW}/${B.legs} · prometia ${pct(B.legP)}`) : ''}
       <div class="why"><span>Arquivo do Boss (seleções decididas guardadas)</span><b>${archCount()}</b></div>
       <div class="why"><span>Boletins guardados</span><b>${Object.keys(SLIPS).length}</b></div></div>
+      ${pmBlock()}
       ${learnBlock()}
       <div class="pn">${pnH(`${ic('filter')} O filtro tinha razão?`, B.cuts ? B.cuts + ' cortes decididos' : '')}
       ${B.cuts ? `${attr('Cortadas que falharam mesmo', B.cutLost / B.cuts * 100, 'var(--c-red)', `${B.cutLost}/${B.cuts}`)}<div class="small muted">Os Misters davam-lhes ${pct(B.cutP)} em média; ${B.cutLost / B.cuts > 1 - B.cutP ? '<b class="pos">falharam mais do que isso: o corte ajudou.</b>' : 'falharam menos do que isso: por agora o corte não ajudou (precisa de mais resultados).'}</div>` : '<div class="small muted">Quando houver cortes decididos, mostro se o Boss tinha razão em cortá-los.</div>'}</div>`;
@@ -321,4 +339,5 @@ document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.data
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== VIEW) { VIEW = v; render(); } });
 window.addEventListener('focus', () => { if (!BUSY) { compute(); render(); } });   // voltar de um Mister: lê outra vez
 compute(); render();
+if (!pmFresh()) fetchPM().then(ok => { if (ok) { compute(); render(); } });   // filtro final: ler o mercado ao abrir
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
