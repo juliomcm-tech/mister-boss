@@ -7,7 +7,7 @@
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.5';
+const APP_VER = '1.6.6';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -314,7 +314,7 @@ function houseProb(l) {
   const po = (1 / ov) / (1 / ov + 1 / un); return r3(m[1] === 'O' ? po : 1 - po);
 }
 const pmFresh = () => !!(PM && PM.at && Date.now() - Date.parse(PM.at) < PM_MAXAGE_H * 3600e3);
-const NAME_AB = { man: 'manchester', utd: 'united', spurs: 'tottenham', nottm: 'nottingham', wolves: 'wolverhampton', sheff: 'sheffield', qpr: 'queens park rangers', psg: 'paris saint germain', gladbach: 'monchengladbach', bayern: 'bayern munchen', inter: 'internazionale' };
+const NAME_AB = { man: 'manchester', utd: 'united', spurs: 'tottenham', nottm: 'nottingham', wolves: 'wolverhampton', sheff: 'sheffield', qpr: 'queens park rangers', psg: 'paris saint germain', gladbach: 'monchengladbach', bayern: 'bayern munchen', inter: 'internazionale', boro: 'middlesbrough', brom: 'bromwich', wednesday: 'wednesday', palace: 'crystal palace', atleti: 'atletico madrid', leverkusen: 'bayer leverkusen' };
 const NAME_STOP = new Set('fc afc cf sc ac ssc as ss us fk sk bk club de cd ud sd rc rcd sv vfl vfb tsg fsv hsc ca cs aj ogc the and calcio 1'.split(' '));
 function nameToks(s) {
   const t = String(s || '').replace(/[łŁ]/g, 'l').replace(/[øØ]/g, 'o').replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
