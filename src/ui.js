@@ -75,6 +75,16 @@ function pmBlock() {
     ${row('Seleções que o mercado confirmou', S.ok)}${row('Seleções cortadas pelo mercado (se tivessem entrado)', S.cut)}${row('👀 Cortes com a casa a favor (observação)', S.hb)}
     <div class="small muted" style="margin-top:6px">No estudo às cegas (264 palpites do Zé): com o mercado de acordo acertou 84–89%; com o Zé 3+ pontos acima, 59%. Estudo de sinais (4800 jogos, 18/10–02/12): o mercado acerta o mesmo que as casas e não esconde apostas com lucro — mexidas de preço, azarões apoiados e «o mercado gosta mais do que a casa» deram prejuízo. Serve como árbitro para cortar exageros, não como dica para apostar.</div></div>`;
 }
+function clvBlock() {
+  const S = clvStats(STATE.F), any = S.slip.n + S.out.n + S.cut.n;
+  const row = (t, g) => g.n ? `<div class="why"><span>${t}</span><b><span class="${g.mv >= 0 ? 'pos' : 'neg'}">${g.mv >= 0 ? '+' : '−'}${Math.abs(g.mv / g.n * 100).toFixed(1).replace('.', ',')} pts</span> <span class="muted small">${g.n} · a favor ${Math.round(g.up / g.n * 100)}% · contra ${Math.round(g.dn / g.n * 100)}%${g.d ? ` · acertou ${pct(g.w / g.d)}` : ''}</span></b></div>` : `<div class="why"><span>${t}</span><b class="muted">sem dados ainda</b></div>`;
+  const mis = Object.entries(S.mi).filter(([, g]) => g.n >= 5).map(([k, g]) => row(esc(MI[k] ? MI[k].n : k), g)).join('');
+  return `<div class="pn">${pnH('📈 O mercado deu-nos razão?', '')}
+    <div class="small">Para cada seleção: o preço no mercado quando o Boss a viu pela 1.ª vez e o preço mesmo antes do jogo. Se subiu, o dinheiro foi para o nosso lado — é o sinal mais rápido de que as escolhas são boas, porque não depende da sorte de cada jogo.</div>
+    ${any ? row('No boletim', S.slip) + row('Soltas (passaram, fora do boletim)', S.out) + row('Cortadas pelo mercado', S.cut) : '<div class="small muted" style="margin-top:6px">Começa a contar a partir de agora: aparece aqui depois dos jogos começarem.</div>'}
+    ${mis ? `<div class="small" style="margin-top:8px"><b>Por Mister</b></div>${mis}` : ''}
+    <div class="small muted" style="margin-top:6px">Bom sinal: média positiva nas que passaram. Nas cortadas, média negativa quer dizer que o corte tinha razão.</div></div>`;
+}
 function bandBlock() {
   const B = bandStats(STATE.F), cell = g => g.n ? `<div><b class="${g.w / g.n >= g.P / g.n - 0.02 ? 'pos' : 'neg'}">${pct(g.w / g.n)}</b><div class="muted small">${g.n} · dava ${pct(g.P / g.n)}</div></div>` : '<div class="muted small">—</div>';
   const grid = 'display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line, rgba(0,0,0,.08))';
@@ -97,6 +107,17 @@ function pastSlip(k, live) {
   const Y = SLIPS[k]; if (!Y) return `<div class="pn small muted">O Boss não guardou boletim para ${dayDate(k)} (só guarda quando o ↻ é feito antes dos jogos).</div>`;
   const r = slipResult(STATE.F, Y);
   return `<div class="pn hl">${pnH(`${ic('shield')} Boletim do Boss · ${dayDate(k)}`, r.st === 'won' ? '<b class="pos">ganhou</b>' : r.st === 'lost' ? '<b class="neg">perdeu</b>' : 'em curso')}${Y.legs.map(l => `<div class="why"><span>${l.st === 'won' ? `<span class="pos">${ic('check')}</span>` : l.st === 'lost' ? `<span class="neg">${ic('x')}</span>` : '<span class="muted">…</span>'} ${mchip(MI[l.mi])} ${esc(l.lb)} <span class="muted small">${esc(l.gl)}</span></span><b class="muted">${pct(l.pb)}</b></div>`).join('')}<div class="small muted" style="margin-top:6px">Prometia ${pct(Y.p)} · ${r.w}/${r.n} seleções certas até agora${Y.played ? ' · <b class="pos">jogaste este</b>' : ''}</div>${live ? `<div class="small" style="margin-top:6px;color:var(--blue)">${ic('save')} Congelado${Y.played ? ' por ti' : ` (faltam menos de ${LOCK_MIN} min para o 1.º jogo)`}: já não muda.</div>` : ''}${live && Y.played && !Y.legs.some(l => new Date(l.d).getTime() <= Date.now()) ? `<button class="btn full" style="margin-top:8px" onclick="playSlip('${k}',false);render()">Afinal não joguei (descongelar)</button>` : ''}${live ? `<button class="btn go full" style="margin-top:8px" onclick="shareSlip()">${ic('share')} Partilhar o boletim</button>` : ''}</div>`;
+}
+/* 🎯 passaram todos os filtros mas ficaram fora do boletim (1 por jogo, 2 por Mister, máximo de seleções…) */
+function looseBlock(Dd) {
+  const lk = slipLocked(Dd.k), inS = new Set((lk ? SLIPS[Dd.k].legs : Dd.S.legs).map(c => c.mi + '|' + c.id));
+  const L = Dd.C.filter(c => !c.why && !inS.has(c.mi + '|' + c.id) && new Date(c.d).getTime() > Date.now()).sort((a, b) => b.pb - a.pb);
+  if (!L.length) return '';
+  const why = c => lk ? 'o boletim já está congelado' : c.out || 'não coube no boletim';
+  return `<div class="pn">${pnH('🎯 Seleções soltas', L.length + '')}
+    <div class="small">Passaram todos os filtros do Boss mas ficaram fora do boletim. Cada uma vale mais ou menos a confiança que tem; juntar muitas no mesmo boletim baixa a probabilidade (5 a 90% ≈ 59%).</div>
+    ${L.slice(0, 8).map(c => `<div class="why" style="align-items:flex-start"><span>${mchip(c.M || MI[c.mi])} <b>${esc(c.lb)}</b><br><span class="muted small">${dayLbl(c.d)} ${hhmm(c.d)} · ${esc(c.gl)} · fora: ${esc(why(c))}</span>${c.pm ? `<br><span class="small ${c.pm.gap <= 0 ? 'pos' : ''}">mercado ${pct(c.pm.p)}</span>` : ''}</span><b>${pct(c.pb)}</b></div>`).join('')}
+    ${L.length > 8 ? `<button class="btn full" style="margin-top:8px" onclick="go('jogos')">Ver as ${L.length}</button>` : ''}</div>`;
 }
 function viewInicio() {
   const S = STATE, ns = Object.keys(S.F).length, last = LS.get('last', 0), B = bossStats(S.F);
@@ -127,6 +148,7 @@ function viewInicio() {
     else h += `<div class="small muted">Nenhuma seleção de ${DAY === 0 ? 'hoje' : 'amanhã'} passa dos ${pct(CFG.minLeg)} depois do filtro, ou os Misters ainda não têm jogos para esse dia. ${last ? '' : 'Toca em ↻.'}</div>`;
     h += `</div>`;
   }
+  h += looseBlock(Dd);
   const cut = Dd.C.filter(c => c.why);
   if (cut.length) h += `<div class="pn">${pnH(`${ic('filter')} O que o Boss cortou`, cut.length + '')}${ordL(cut).slice(0, 5).map(c => legRow(c)).join('')}${cut.length > 5 ? `<button class="btn full" onclick="go('jogos')">Ver todas</button>` : ''}</div>`;
   if (DAY === 0 && Y) h += pastSlip(Yk);
@@ -248,7 +270,7 @@ function viewStats() {
       ${B.legs ? attr('Seleções certas', B.legW / B.legs * 100, 'var(--c-green)', `${B.legW}/${B.legs} · prometia ${pct(B.legP)}`) : ''}
       <div class="why"><span>Arquivo do Boss (seleções decididas guardadas)</span><b>${archCount()}</b></div>
       <div class="why"><span>Boletins guardados</span><b>${Object.keys(SLIPS).length}</b></div></div>
-      ${pmBlock()}${bandBlock()}
+      ${pmBlock()}${clvBlock()}${bandBlock()}
       ${learnBlock()}
       <div class="pn">${pnH(`${ic('filter')} O filtro tinha razão?`, B.cuts ? B.cuts + ' cortes decididos' : '')}
       ${B.cuts ? `${attr('Cortadas que falharam mesmo', B.cutLost / B.cuts * 100, 'var(--c-red)', `${B.cutLost}/${B.cuts}`)}<div class="small muted">Os Misters davam-lhes ${pct(B.cutP)} em média; ${B.cutLost / B.cuts > 1 - B.cutP ? '<b class="pos">falharam mais do que isso: o corte ajudou.</b>' : 'falharam menos do que isso: por agora o corte não ajudou (precisa de mais resultados).'}</div>` : '<div class="small muted">Quando houver cortes decididos, mostro se o Boss tinha razão em cortá-los.</div>'}</div>`;
@@ -359,5 +381,5 @@ document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.data
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== VIEW) { VIEW = v; render(); } });
 window.addEventListener('focus', () => { if (!BUSY) { compute(); render(); } });   // voltar de um Mister: lê outra vez
 compute(); render();
-if (!pmFresh()) Promise.all([fetchPM(), fetchHouse()]).then(([ok]) => { if (ok) { compute(); render(); } });   // filtro final: ler o mercado ao abrir
+Promise.all([pmFresh() ? false : fetchPM(), fetchHouse(), fetchClose()]).then(([ok, , cl]) => { if (ok || cl) { compute(); render(); } });   // filtro final: ler o mercado ao abrir
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

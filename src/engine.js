@@ -7,7 +7,7 @@
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.3';
+const APP_VER = '1.6.4';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -85,14 +85,14 @@ function archive(F) {
   const H = LS.get('hist', {}); let ch = false;
   Object.entries(F).forEach(([mi, f]) => Object.values(f.legs).forEach(l => {
     if (l.st === 'open') return; const k = mi + '|' + l.id;
-    if (!H[k]) { H[k] = { mi, id: l.id, p: l.p, st: l.st, mkn: l.mkn, seg: l.seg, d: l.d, val: l.val != null ? l.val : undefined, z: l.safeZe ? 1 : undefined }; ch = true; }
+    if (!H[k]) { H[k] = { mi, id: l.id, p: l.p, st: l.st, mkn: l.mkn, sb: subOf(mi, l) || undefined, seg: l.seg, d: l.d, val: l.val != null ? l.val : undefined, z: l.safeZe ? 1 : undefined }; ch = true; }
   }));
   const ks = Object.keys(H); if (ks.length > 3000) { ks.sort((a, b) => H[a].d < H[b].d ? -1 : 1).slice(0, ks.length - 3000).forEach(k => delete H[k]); ch = true; }
   if (ch) LS.set('hist', H);
   Object.values(H).forEach(h => {
     if (!MI[h.mi]) return;
     const f = F[h.mi] || (F[h.mi] = { app: h.mi, name: MI[h.mi].n, t: 0, legs: {}, arch: true });
-    if (!f.legs[h.id]) f.legs[h.id] = { id: h.id, p: h.p, st: h.st, mkn: h.mkn, seg: h.seg, d: h.d, val: h.val, safeZe: h.z, lb: '', gl: '', arch: 1 };
+    if (!f.legs[h.id]) f.legs[h.id] = { id: h.id, p: h.p, st: h.st, mkn: h.mkn, sb: h.sb, seg: h.seg, d: h.d, val: h.val, safeZe: h.z, lb: '', gl: '', arch: 1 };
   });
   return F;
 }
@@ -100,6 +100,15 @@ function lsUse() { const by = {}; let tot = 0; try { for (let i = 0; i < localSt
 const archCount = () => Object.keys(LS.get('hist', {})).length;
 const segKey = s => !s ? '—' : [s.lg, s.cat].filter(Boolean).join(' · ');
 const graded = l => l.st === 'won' || l.st === 'lost';
+/* sub-mercado: dentro do mesmo tipo há apostas muito diferentes (no Zé, «casa ou empate» acerta 85% e «fora ou empate» 67%;
+   no hóquei, +1,5 e +2,5 não são a mesma coisa). O Boss passa a medi-las em separado. */
+const ZE_SUB = { '1X': 'casa ou empate', 'X2': 'fora ou empate', '12': 'sem empate', '1': 'vitória da casa', '2': 'vitória de fora', X: 'empate' };
+function subOf(mi, l) {
+  if (l.sb) return l.sb;
+  if (mi === 'ze') return ZE_SUB[l.mk] || l.mk || '';
+  if (l.line != null && l.line !== '') { const L = +l.line; if (l.sel === 'o' || l.sel === 'u') return (l.sel === 'o' ? 'mais de ' : 'menos de ') + Math.abs(L); return (L > 0 ? '+' : '−') + Math.abs(L); }
+  return '';
+}
 
 /* =====================================================================
    O FILTRO SOBRE O FILTRO
@@ -138,19 +147,23 @@ function groupStats(F) {
   Object.entries(F).forEach(([mk, f]) => Object.values(f.legs).forEach(l => {
     if (!graded(l)) return;
     add(mk, l); add(mk + '|' + l.mkn, l); add(mk + '|' + l.mkn + '|' + segKey(l.seg), l);
+    const sb = subOf(mk, l); if (sb) add(mk + '#' + l.mkn + '#' + sb, l);
   }));
   return G;
 }
 function judge(G, mk, l) {
-  const keys = [mk + '|' + l.mkn + '|' + segKey(l.seg), mk + '|' + l.mkn, mk];
+  const sb = subOf(mk, l), subK = sb ? mk + '#' + l.mkn + '#' + sb : null;
+  // do mais fino para o mais largo: tipo+liga → sub-mercado (ex. «fora ou empate») → tipo → Mister
+  const keys = [mk + '|' + l.mkn + '|' + segKey(l.seg)].concat(subK ? [subK] : [], [mk + '|' + l.mkn, mk]);
   let used = null;
   for (const k of keys) { const g = G[k]; if (g && g.n >= MIN_LEVEL && g.e >= MIN_LEVEL / 2) { used = { k, g }; break; } }
   const g = used ? used.g : { n: 0, e: 0, w: 0, P: 0 };
   const r = clamp((g.w + PRIOR) / (g.P + PRIOR), 0.8, 1.03);   // para cima, no máximo +3%: confiança a mais é o erro mais caro
-  const fine = G[keys[0]];
-  const weak = !!(fine && fine.n >= WEAK_N && fine.e >= WEAK_N / 2 && fine.w / fine.e < fine.P / fine.e - LEARN.gap);
+  const fine = G[keys[0]], sub = subK ? G[subK] : null;
+  const isWeak = x => !!(x && x.n >= WEAK_N && x.e >= WEAK_N / 2 && x.w / x.e < x.P / x.e - LEARN.gap);
+  const weak = isWeak(fine) || isWeak(sub);
   const pb0 = Math.min(0.985, l.p * r);
-  return { r, n: g.n, lvl: used ? used.k.split('|').length : 0, weak, pb0, cal: LEARN.cal, pb: Math.min(0.985, pb0 * LEARN.cal) };
+  return { r, n: g.n, lvl: used ? used.k : '', weak, pb0, cal: LEARN.cal, pb: Math.min(0.985, pb0 * LEARN.cal) };
 }
 /* candidatos de um dia: seleções por decidir desse dia (que ainda não começaram) */
 const STALE_H = 18;
@@ -191,13 +204,14 @@ function snapshot(C, S, d) {
   const now = Date.now();
   if (!slipLocked(d) && S.legs.length) SLIPS[d] = { t: now, p: r3(S.p), legs: S.legs.map(c => ({ mi: c.mi, id: c.id, lb: c.lb, gl: c.gl, d: c.d, p: c.p, pb: r3(c.pb), odd: c.odd, est: c.est })) };
   const inSlip = new Set(((SLIPS[d] && SLIPS[d].legs) || []).map(l => l.mi + '|' + l.id));
-  const info = c => ({ mi: c.mi, id: c.id, lb: c.lb, gl: c.gl, mkn: c.mkn, mk: c.mk, lg: segKey(c.seg), d: c.d, p: c.p, odd: c.odd || null });
+  const info = c => ({ mi: c.mi, id: c.id, g: c.g, lb: c.lb, gl: c.gl, mkn: c.mkn, mk: c.mk, sel: c.sel != null ? c.sel : null, line: c.line != null ? c.line : null, lg: segKey(c.seg), d: c.d, p: c.p, odd: c.odd || null });
+  const m0 = (c, old) => old && old.m0 != null ? old.m0 : c.pm && c.pm.q ? c.pm.p : null;   // 1.º preço de mercado fiável visto
   // a decisão que conta é a ÚLTIMA antes do jogo: se uma seleção passou e depois o mercado a cortou (ou o contrário), muda de lista
   C.filter(c => !c.why).forEach(c => { const k = c.mi + '|' + c.id; if (new Date(c.d).getTime() <= now) return;
-    const old = PASS[k]; PASS[k] = Object.assign(info(c), { pb0: r3(c.pb0), p0: c.p, pb: r3(c.pb), pm: c.pm || (old && old.pm) || null, slip: inSlip.has(k) ? 1 : 0, t: old ? old.t : now, u: now }); delete CUTS[k]; });
+    const old = PASS[k]; PASS[k] = Object.assign(info(c), { pb0: r3(c.pb0), p0: c.p, pb: r3(c.pb), pm: c.pm || (old && old.pm) || null, m0: m0(c, old || CUTS[k]), slip: inSlip.has(k) ? 1 : 0, t: old ? old.t : now, u: now }); delete CUTS[k]; });
   C.filter(c => c.why).forEach(c => { const k = c.mi + '|' + c.id; if (new Date(c.d).getTime() <= now || (slipLocked(d) && inSlip.has(k))) return;
     if (/^abaixo de/.test(c.why) && c.pb < 0.80) { delete CUTS[k]; delete PASS[k]; return; }   // muito abaixo do mínimo: não interessa para análise
-    const old = CUTS[k]; CUTS[k] = Object.assign(info(c), { pb: r3(c.pb), why: c.why, pm: c.pm || null, t: old ? old.t : now, u: now }); delete PASS[k]; });
+    const old = CUTS[k]; CUTS[k] = Object.assign(info(c), { pb: r3(c.pb), why: c.why, pm: c.pm || null, m0: m0(c, old || PASS[k]), t: old ? old.t : now, u: now }); delete PASS[k]; });
   const trim = (O, max) => { const ks = Object.keys(O); if (ks.length > max) ks.sort((a, b) => O[a].t - O[b].t).slice(0, ks.length - max).forEach(k => delete O[k]); };
   trim(PASS, 2500); trim(CUTS, 2500);
   const ss = Object.keys(SLIPS).sort(); if (ss.length > 200) ss.slice(0, ss.length - 200).forEach(k => delete SLIPS[k]);
@@ -227,6 +241,7 @@ const PM_URL = 'https://raw.githubusercontent.com/juliomcm-tech/mister-mi/data/p
 const PM_GAP = 0.03, PM_LOWVOL = 50000, PM_MAXAGE_H = 3;
 let PM = LS.get('pm', null);
 const MI_SPORT = { ze: 'football', to: 'basketball', gi: 'hockey', lu: 'american_football', ko: 'mma', vi: 'tennis' };
+const pmCompact = g => ({ s: g.sport, t: g.teams, d: g.start, v: g.volume, ml: g.ml, sp: (g.spreads || []).slice().sort((a, b) => (b.vol || 0) - (a.vol || 0)).slice(0, 40), tt: g.totals || [], b: g.btts, k: g.kalshi ? { ml: g.kalshi.ml, q: g.kalshi.q, v: g.kalshi.vol } : null });
 async function fetchPM() {
   try {
     const r = await fetch(PM_URL + '?t=' + Date.now(), { cache: 'no-store' });
@@ -234,12 +249,41 @@ async function fetchPM() {
     const j = await r.json();
     if (!j || !Array.isArray(j.games)) throw new Error('formato');
     const now = Date.now();
-    const games = j.games.filter(g => { const t = Date.parse(g.start); return t > now - 6 * 3600e3 && t < now + 48 * 3600e3; })
-      .map(g => ({ s: g.sport, t: g.teams, d: g.start, v: g.volume, ml: g.ml, sp: (g.spreads || []).slice().sort((a, b) => (b.vol || 0) - (a.vol || 0)).slice(0, 40), tt: g.totals || [], b: g.btts, k: g.kalshi ? { ml: g.kalshi.ml, q: g.kalshi.q, v: g.kalshi.vol } : null }));
+    const games = j.games.filter(g => { const t = Date.parse(g.start); return t > now - 6 * 3600e3 && t < now + 48 * 3600e3; }).map(pmCompact);
     PM = { at: j.updated_at, st: j.status, fetched: now, games, ks: j.kalshi ? j.kalshi.status : null };
     try { LS.set('pm', PM); } catch (e) { PM.games = games.slice(0, 400); try { LS.set('pm', PM); } catch (e2) {} }
     return true;
   } catch (e) { if (PM) PM.err = String(e.message || e); return false; }
+}
+/* 📈 o mercado deu-nos razão? último preço antes do jogo (fecho.json do robô do Mi) contra o preço que o Boss viu
+   quando decidiu. Se o preço da seleção subiu até ao início, o dinheiro foi para o nosso lado: é o sinal mais rápido
+   de que as escolhas são boas (não depende da sorte de cada jogo). */
+const CLOSE_URL = 'https://raw.githubusercontent.com/juliomcm-tech/mister-mi/data/fecho.json';
+const mktOf = m => !m ? null : m.q ? m.p : m.k && m.k.q ? m.k.p : m.p;   // preço que conta: Polymarket fiável, senão Kalshi
+async function fetchClose() {
+  const need = [PASS, CUTS].some(O => Object.values(O).some(x => x.cl == null && x.sel !== undefined && Date.parse(x.d) < Date.now() && Date.parse(x.d) > Date.now() - 3 * 864e5));
+  if (!need) return false;
+  try {
+    const r = await fetch(CLOSE_URL + '?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json(); if (!j || !Array.isArray(j.games)) throw new Error('formato');
+    const SRC = { at: j.updated_at, games: j.games.map(pmCompact) }; let n = 0;
+    [PASS, CUTS].forEach(O => Object.values(O).forEach(x => {
+      if (x.cl != null || x.sel === undefined || !(Date.parse(x.d) < Date.now())) return;
+      const m = pmProb(x, x.mi, SRC); if (!m) return;
+      x.cl = r3(mktOf(m)); n++;
+    }));
+    if (n) { LS.set('pass', PASS, true); LS.set('cuts', CUTS, true); }
+    return n > 0;
+  } catch (e) { return false; }
+}
+/* para cada seleção já começada: preço quando o Boss a viu pela 1.ª vez → preço final */
+function clvStats(F) {
+  const g = () => ({ n: 0, up: 0, dn: 0, mv: 0, w: 0, d: 0 });
+  const S = { slip: g(), out: g(), cut: g(), mi: {} };
+  const add = (G, x) => { const mv = x.cl - x.m0; G.n++; G.mv += mv; if (mv >= 0.01) G.up++; else if (mv <= -0.01) G.dn++; const st = legSt(F, x.mi, x.id); if (st === 'won' || st === 'lost') { G.d++; if (st === 'won') G.w++; } };
+  Object.values(PASS).forEach(x => { if (x.cl == null || x.m0 == null) return; add(x.slip ? S.slip : S.out, x); add(S.mi[x.mi] = S.mi[x.mi] || g(), x); });
+  Object.values(CUTS).forEach(c => { if (c.cl == null || c.m0 == null || !(c.pm && c.pm.cut)) return; add(S.cut, c); });
+  return S;
 }
 /* odds da casa (Bet365, senão DraftKings) para os jogos do Zé — o robô do Zé publica-as (só leitura) */
 const ZE_ODDS_URL = 'https://raw.githubusercontent.com/juliomcm-tech/mister-ze/dados/odds.json';
@@ -292,14 +336,15 @@ function nameSim(a, b) {
   return tot ? 2 * inter / tot : 0;
 }
 /* jogo do Polymarket para uma seleção: mesmo desporto, mesma hora (±20 min; ténis/MMA ±6 h) e as duas equipas */
-function pmGame(l, mi) {
-  if (!PM || !PM.games || !pmFresh()) return null;
+function pmGame(l, mi, SRC) {
+  const close = !!SRC, S = SRC || PM;                                 // SRC = fecho (último preço antes do jogo)
+  if (!S || !S.games || (!close && !pmFresh())) return null;
   const sport = MI_SPORT[mi], names = String(l.gl || '').split(/\s+[–-]\s+/); if (!sport || names.length !== 2) return null;
   const t0 = Date.parse(l.d), tol = (sport === 'tennis' || sport === 'mma' ? 6 * 60 : 20) * 60e3;
   let best = null;
-  PM.games.forEach(g => {
+  S.games.forEach(g => {
     if (g.s !== sport || !g.t || g.t.length !== 2 || Math.abs(Date.parse(g.d) - t0) > tol) return;
-    if (Date.parse(g.d) <= Date.parse(PM.at)) return;                  // já tinha começado na leitura: preço «ao vivo», não serve
+    if (!close && Date.parse(g.d) <= Date.parse(PM.at)) return;        // já tinha começado na leitura: preço «ao vivo», não serve
     const d = Math.min(nameSim(names[0], g.t[0]), nameSim(names[1], g.t[1])), s = Math.min(nameSim(names[0], g.t[1]), nameSim(names[1], g.t[0]));
     const sc = Math.max(d, s); if (sc < 0.75) return;
     if (!best || sc > best.sc) best = { g, sc, flip: s > d };
@@ -307,8 +352,8 @@ function pmGame(l, mi) {
   return best;
 }
 /* probabilidade do Polymarket para a seleção (ou null se esse mercado não existir lá) */
-function pmProb(l, mi) {
-  const B = pmGame(l, mi); if (!B) return null;
+function pmProb(l, mi, SRC) {
+  const B = pmGame(l, mi, SRC); if (!B) return null;
   const g = B.g, side = i => g.t[B.flip ? 1 - i : i];                 // nome no Polymarket da equipa 0 (casa/A) ou 1 (fora/B)
   const mlP = (name, ML = g.ml) => { if (!ML) return null; const k = Object.keys(ML).find(k => k !== 'q' && k !== 'vol' && k !== 'draw' && nameSim(k, name) >= 0.75); return k ? ML[k] : null; };
   const out = (p, q, vol, kp) => p == null ? null : { p: Math.max(0.001, Math.min(0.999, p)), q: q ? 1 : 0, vol: g.v || vol || 0, title: g.t.join(' – '),
@@ -410,7 +455,7 @@ async function refreshAll() {
       res[M.k] = r; LS.set('run_' + M.k, { t: Date.now(), ok: r.ok, msg: r.msg });
     }
     setUpd('⏳ Polymarket: a ler o mercado…');
-    const [pmOk] = await Promise.all([fetchPM(), fetchHouse()]); res.pm = { ok: pmOk };
+    const [pmOk] = await Promise.all([fetchPM(), fetchHouse(), fetchClose()]); res.pm = { ok: pmOk };
     LS.set('last', Date.now());
     compute();
     const ok = Object.entries(res).filter(([k, r]) => k !== 'pm' && r.ok).length, n = Object.keys(res).filter(k => k !== 'pm').length;
@@ -459,7 +504,7 @@ function decisionRows(F) {
   const base = (x, dec, why) => { const st = legSt(F, x.mi, x.id), pm = x.pm || {};
     return { dia: dayOf(x.d), hora: x.d, mister: x.mi, jogo: x.gl || '', selecao: x.lb || '', mercado: x.mkn || '', liga: x.lg || '', p_mister: x.p != null ? x.p : x.p0, conf_boss: x.pb != null ? x.pb : x.pb0,
       odd: x.odd || '', decisao: dec, motivo: why || '', no_boletim: slipDay[x.mi + '|' + x.id] ? 1 : 0, mercado_p: pm.p != null ? pm.p : '', polymarket: pm.pp != null ? pm.pp : '', kalshi: pm.kp != null ? pm.kp : '',
-      casa: pm.house != null ? pm.house : '', fonte: pm.src || '', mercado_fiavel: pm.q != null ? pm.q : '', mercado_corta: pm.cut ? 1 : 0, casa_a_favor: pm.hb ? 1 : 0, resultado: st === 'won' ? 'certa' : st === 'lost' ? 'errada' : 'por decidir', id: x.mi + '|' + x.id }; };
+      casa: pm.house != null ? pm.house : '', fonte: pm.src || '', mercado_fiavel: pm.q != null ? pm.q : '', mercado_corta: pm.cut ? 1 : 0, casa_a_favor: pm.hb ? 1 : 0, mercado_inicio: x.m0 != null ? x.m0 : '', mercado_fecho: x.cl != null ? x.cl : '', movimento: x.m0 != null && x.cl != null ? r3(x.cl - x.m0) : '', resultado: st === 'won' ? 'certa' : st === 'lost' ? 'errada' : 'por decidir', id: x.mi + '|' + x.id }; };
   Object.values(PASS).forEach(x => rows.push(base(x, 'passou', '')));
   Object.values(CUTS).forEach(c => rows.push(base(c, 'cortada', c.why)));
   return rows.sort((a, b) => a.hora < b.hora ? -1 : 1);
@@ -467,7 +512,7 @@ function decisionRows(F) {
 function analysisPack(F) {
   const mi = {}; Object.keys(F).forEach(k => { const s = misterStats(F, k); if (s) mi[k] = { n: s.n, acerto: s.hit, prometia: s.prom, por_mercado: s.mk, por_liga: s.seg, por_mercado_liga: s.mseg, por_faixa: s.bk }; });
   const slips = Object.entries(SLIPS).map(([d, s]) => { const r = slipResult(F, s); return { dia: d, promessa: s.p, jogado: !!s.played, resultado: r.st, certas: r.w, n: r.n, selecoes: s.legs.map(l => ({ mister: l.mi, jogo: l.gl, selecao: l.lb, conf: l.pb, odd: l.odd, resultado: legSt(F, l.mi, l.id) })) }; });
-  return { app: 'mister-boss', tipo: 'analise', ver: APP_VER, criado: new Date().toISOString(), cfg: CFG, aprender: LEARN, boss: bossStats(F), filtro_mercado: pmStats(), faixas: bandStats(F), misters: mi,
+  return { app: 'mister-boss', tipo: 'analise', ver: APP_VER, criado: new Date().toISOString(), cfg: CFG, aprender: LEARN, boss: bossStats(F), filtro_mercado: pmStats(), faixas: bandStats(F), movimento_mercado: clvStats(F), misters: mi,
     decisoes: decisionRows(F), boletins: slips, arquivo: LS.get('hist', {}) };
 }
 function toCSV(rows) {
