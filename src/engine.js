@@ -7,7 +7,7 @@
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.1';
+const APP_VER = '1.6.2';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -164,7 +164,7 @@ function dayCands(F, G, key) {
       const t0 = new Date(l.d).getTime(); if (!(t0 > now + 10 * 60e3) || dayOf(l.d) !== key) return;
       const J = judge(G, mk, l), old = f.t && now - f.t > STALE_H * 3600e3;
       const PJ = pmJudge(l, mk, J.pb); J.pb = PJ.pb; J.pm = PJ.pm;
-      out.push(Object.assign({}, l, J, { mi: mk, M: MI[mk], why: old ? `dados do ${MI[mk].n} com mais de ${STALE_H} h: toca em ↻ para atualizar` : J.weak ? 'zona fraca: este Mister falha aqui mais do que promete' : J.pm && J.pm.cut ? `mercado discorda: ${J.pm.n === 2 ? `os mercados dão ${pct(J.pm.p)} (Polymarket ${pct(J.pm.pp)}, Kalshi ${pct(J.pm.kp)})` : J.pm.kp != null && J.pm.pp !== J.pm.p ? `o Kalshi dá ${pct(J.pm.p)}` : `o Polymarket dá ${pct(J.pm.p)}`} e o ${MI[mk].n} ${pct(l.p)}` : J.pb < CFG.minLeg ? `abaixo de ${pct(CFG.minLeg)} depois do filtro` : null }));
+      out.push(Object.assign({}, l, J, { mi: mk, M: MI[mk], why: old ? `dados do ${MI[mk].n} com mais de ${STALE_H} h: toca em ↻ para atualizar` : J.weak ? 'zona fraca: este Mister falha aqui mais do que promete' : J.pm && J.pm.cut ? `mercado discorda: ${J.pm.src === 'k' ? 'o Kalshi' : 'o Polymarket'} dá ${pct(J.pm.p)} e o ${MI[mk].n} ${pct(l.p)}${J.pm.hb ? ' (a casa dá mais: ver observação)' : ''}` : J.pb < CFG.minLeg ? `abaixo de ${pct(CFG.minLeg)} depois do filtro` : null }));
     });
   });
   return out.sort((a, b) => b.pb - a.pb);
@@ -309,20 +309,25 @@ function pmProb(l, mi) {
 }
 function pmJudge(l, mi, pb) {
   const m = pmProb(l, mi); if (!m) return { pm: null, pb };
-  // preço de mercado: média dos mercados fiáveis (Polymarket e/ou Kalshi); nenhum fiável → só informa, não mexe
-  const rel = [m.q ? m.p : null, m.k && m.k.q ? m.k.p : null].filter(x => x != null);
-  const mp = rel.length ? rel.reduce((a, b) => a + b, 0) / rel.length : m.p, q = rel.length ? 1 : 0;
-  const gap = l.p - mp, low = mi === 'ze' && m.vol > 0 && m.vol < PM_LOWVOL;   // só no futebol: no ténis/NBA o pouco volume não piorou o acerto (estudo de 03/12)
-  let nb = q ? Math.min(pb, mp + PM_GAP) : pb; if (low) nb -= 0.03;   // preço pouco fiável não puxa a confiança para baixo
-  const split = m.k && m.q && m.k.q ? r3(Math.abs(m.p - m.k.p)) : null;   // os dois mercados entre si
-  return { pm: { p: r3(mp), pp: r3(m.p), kp: m.k ? r3(m.k.p) : null, n: rel.length, split, q, vol: Math.round(m.vol), gap: r3(gap), low, cut: !!q && gap >= PM_GAP }, pb: Math.max(0, nb) };
+  // preço de mercado: o Polymarket quando é fiável; senão o Kalshi (reserva). Estudo de 03/12 (4800 jogos): os dois andam
+  // colados (97,5% a menos de 2 pts), por isso a «dupla confirmação» não acrescenta nada — o Kalshi só tapa buracos.
+  const useK = !m.q && m.k && m.k.q, mp = useK ? m.k.p : m.p, q = m.q || useK ? 1 : 0;
+  const gap = l.p - mp, low = false;   // o filtro de «pouco volume» saiu: o volume total inclui o jogo ao vivo e enganava (estudo de 03/12)
+  const nb = q ? Math.min(pb, mp + PM_GAP) : pb;                      // preço pouco fiável não puxa a confiança para baixo
+  const split = m.k && m.q && m.k.q ? r3(Math.abs(m.p - m.k.p)) : null;
+  // observação (só futebol): a casa de apostas dá MAIS do que o Polymarket a esta seleção. No estudo, nos cortes assim o Zé
+  // acertou 13 em 14 — pode ser corte injusto por ruído do Polymarket. Ainda corta; fica marcado para confirmar com mais casos.
+  const house = mi === 'ze' && l.odd > 1 ? 1 / l.odd / 1.05 : null;   // odd da casa sem margem (aprox. 5%)
+  const hb = house != null && house >= mp + 0.02;
+  return { pm: { p: r3(mp), pp: r3(m.p), kp: m.k ? r3(m.k.p) : null, src: useK ? 'k' : 'p', split, q, vol: Math.round(m.vol), gap: r3(gap), low, hb, house: house != null ? r3(house) : null, cut: !!q && gap >= PM_GAP }, pb: Math.max(0, nb) };
 }
 function pmStats() {
   const F = STATE ? STATE.F : feeds(), cut = [], ok = [];
-  Object.values(CUTS).forEach(c => { if (!c.pm || !c.pm.cut) return; const st = legSt(F, c.mi, c.id); if (st === 'won' || st === 'lost') cut.push({ w: st === 'won', p: c.p, m: c.pm.p }); });
+  const hb = [];
+  Object.values(CUTS).forEach(c => { if (!c.pm || !c.pm.cut) return; const st = legSt(F, c.mi, c.id); if (st === 'won' || st === 'lost') { const r = { w: st === 'won', p: c.p, m: c.pm.p }; cut.push(r); if (c.pm.hb) hb.push(r); } });
   Object.values(PASS).forEach(x => { if (!x.pm) return; const st = legSt(F, x.mi, x.id); if (st === 'won' || st === 'lost') ok.push({ w: st === 'won', p: x.p0 || x.pb0, m: x.pm.p }); });
   const agg = a => a.length ? { n: a.length, hit: a.filter(x => x.w).length / a.length, prom: a.reduce((s, x) => s + x.p, 0) / a.length, mkt: a.reduce((s, x) => s + x.m, 0) / a.length } : { n: 0 };
-  return { cut: agg(cut), ok: agg(ok) };
+  return { cut: agg(cut), ok: agg(ok), hb: agg(hb) };
 }
 function compute() {
   const F = feeds(); learn(F); const G = groupStats(F), D = {};

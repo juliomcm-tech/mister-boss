@@ -316,7 +316,7 @@ body.busy .top:after{content:"";position:absolute;left:0;right:0;bottom:0;height
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.1';
+const APP_VER = '1.6.2';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -473,7 +473,7 @@ function dayCands(F, G, key) {
       const t0 = new Date(l.d).getTime(); if (!(t0 > now + 10 * 60e3) || dayOf(l.d) !== key) return;
       const J = judge(G, mk, l), old = f.t && now - f.t > STALE_H * 3600e3;
       const PJ = pmJudge(l, mk, J.pb); J.pb = PJ.pb; J.pm = PJ.pm;
-      out.push(Object.assign({}, l, J, { mi: mk, M: MI[mk], why: old ? `dados do ${MI[mk].n} com mais de ${STALE_H} h: toca em ↻ para atualizar` : J.weak ? 'zona fraca: este Mister falha aqui mais do que promete' : J.pm && J.pm.cut ? `mercado discorda: ${J.pm.n === 2 ? `os mercados dão ${pct(J.pm.p)} (Polymarket ${pct(J.pm.pp)}, Kalshi ${pct(J.pm.kp)})` : J.pm.kp != null && J.pm.pp !== J.pm.p ? `o Kalshi dá ${pct(J.pm.p)}` : `o Polymarket dá ${pct(J.pm.p)}`} e o ${MI[mk].n} ${pct(l.p)}` : J.pb < CFG.minLeg ? `abaixo de ${pct(CFG.minLeg)} depois do filtro` : null }));
+      out.push(Object.assign({}, l, J, { mi: mk, M: MI[mk], why: old ? `dados do ${MI[mk].n} com mais de ${STALE_H} h: toca em ↻ para atualizar` : J.weak ? 'zona fraca: este Mister falha aqui mais do que promete' : J.pm && J.pm.cut ? `mercado discorda: ${J.pm.src === 'k' ? 'o Kalshi' : 'o Polymarket'} dá ${pct(J.pm.p)} e o ${MI[mk].n} ${pct(l.p)}${J.pm.hb ? ' (a casa dá mais: ver observação)' : ''}` : J.pb < CFG.minLeg ? `abaixo de ${pct(CFG.minLeg)} depois do filtro` : null }));
     });
   });
   return out.sort((a, b) => b.pb - a.pb);
@@ -618,20 +618,25 @@ function pmProb(l, mi) {
 }
 function pmJudge(l, mi, pb) {
   const m = pmProb(l, mi); if (!m) return { pm: null, pb };
-  // preço de mercado: média dos mercados fiáveis (Polymarket e/ou Kalshi); nenhum fiável → só informa, não mexe
-  const rel = [m.q ? m.p : null, m.k && m.k.q ? m.k.p : null].filter(x => x != null);
-  const mp = rel.length ? rel.reduce((a, b) => a + b, 0) / rel.length : m.p, q = rel.length ? 1 : 0;
-  const gap = l.p - mp, low = mi === 'ze' && m.vol > 0 && m.vol < PM_LOWVOL;   // só no futebol: no ténis/NBA o pouco volume não piorou o acerto (estudo de 03/12)
-  let nb = q ? Math.min(pb, mp + PM_GAP) : pb; if (low) nb -= 0.03;   // preço pouco fiável não puxa a confiança para baixo
-  const split = m.k && m.q && m.k.q ? r3(Math.abs(m.p - m.k.p)) : null;   // os dois mercados entre si
-  return { pm: { p: r3(mp), pp: r3(m.p), kp: m.k ? r3(m.k.p) : null, n: rel.length, split, q, vol: Math.round(m.vol), gap: r3(gap), low, cut: !!q && gap >= PM_GAP }, pb: Math.max(0, nb) };
+  // preço de mercado: o Polymarket quando é fiável; senão o Kalshi (reserva). Estudo de 03/12 (4800 jogos): os dois andam
+  // colados (97,5% a menos de 2 pts), por isso a «dupla confirmação» não acrescenta nada — o Kalshi só tapa buracos.
+  const useK = !m.q && m.k && m.k.q, mp = useK ? m.k.p : m.p, q = m.q || useK ? 1 : 0;
+  const gap = l.p - mp, low = false;   // o filtro de «pouco volume» saiu: o volume total inclui o jogo ao vivo e enganava (estudo de 03/12)
+  const nb = q ? Math.min(pb, mp + PM_GAP) : pb;                      // preço pouco fiável não puxa a confiança para baixo
+  const split = m.k && m.q && m.k.q ? r3(Math.abs(m.p - m.k.p)) : null;
+  // observação (só futebol): a casa de apostas dá MAIS do que o Polymarket a esta seleção. No estudo, nos cortes assim o Zé
+  // acertou 13 em 14 — pode ser corte injusto por ruído do Polymarket. Ainda corta; fica marcado para confirmar com mais casos.
+  const house = mi === 'ze' && l.odd > 1 ? 1 / l.odd / 1.05 : null;   // odd da casa sem margem (aprox. 5%)
+  const hb = house != null && house >= mp + 0.02;
+  return { pm: { p: r3(mp), pp: r3(m.p), kp: m.k ? r3(m.k.p) : null, src: useK ? 'k' : 'p', split, q, vol: Math.round(m.vol), gap: r3(gap), low, hb, house: house != null ? r3(house) : null, cut: !!q && gap >= PM_GAP }, pb: Math.max(0, nb) };
 }
 function pmStats() {
   const F = STATE ? STATE.F : feeds(), cut = [], ok = [];
-  Object.values(CUTS).forEach(c => { if (!c.pm || !c.pm.cut) return; const st = legSt(F, c.mi, c.id); if (st === 'won' || st === 'lost') cut.push({ w: st === 'won', p: c.p, m: c.pm.p }); });
+  const hb = [];
+  Object.values(CUTS).forEach(c => { if (!c.pm || !c.pm.cut) return; const st = legSt(F, c.mi, c.id); if (st === 'won' || st === 'lost') { const r = { w: st === 'won', p: c.p, m: c.pm.p }; cut.push(r); if (c.pm.hb) hb.push(r); } });
   Object.values(PASS).forEach(x => { if (!x.pm) return; const st = legSt(F, x.mi, x.id); if (st === 'won' || st === 'lost') ok.push({ w: st === 'won', p: x.p0 || x.pb0, m: x.pm.p }); });
   const agg = a => a.length ? { n: a.length, hit: a.filter(x => x.w).length / a.length, prom: a.reduce((s, x) => s + x.p, 0) / a.length, mkt: a.reduce((s, x) => s + x.m, 0) / a.length } : { n: 0 };
-  return { cut: agg(cut), ok: agg(ok) };
+  return { cut: agg(cut), ok: agg(ok), hb: agg(hb) };
 }
 function compute() {
   const F = feeds(); learn(F); const G = groupStats(F), D = {};
@@ -848,7 +853,8 @@ function pmTag(c) {
   const v = m.vol >= 1e6 ? (m.vol / 1e6).toFixed(1).replace('.', ',') + ' M$' : Math.round(m.vol / 1000) + ' mil $';
   const how = m.cut ? `<b class="neg">🔻 mercado discorda</b>` : m.gap <= -0.03 ? `<b class="pos">✅ mercado ainda mais confiante</b>` : `<b class="pos">✅ mercado confirma</b>`;
   const mk = m.kp != null ? `Polymarket ${pct(m.pp)} · Kalshi ${pct(m.kp)}` : `Polymarket ${pct(m.pp != null ? m.pp : m.p)}`;
-  const split = m.split != null && m.split >= 0.05 ? ' · <b style="color:#c77d00">⚖️ os dois mercados divergem</b>' : '';
+  const split = (m.split != null && m.split >= 0.05 ? ' · <b style="color:#c77d00">⚖️ os dois mercados divergem</b>' : '')
+    + (m.cut && m.hb ? ` · <b style="color:#c77d00">👀 casa a favor (${pct(m.house)}) — em observação</b>` : '');
   return `<div class="small" style="margin-top:2px">${how} · ${mk} · ${v} apostados${split}${m.low ? ' · <b style="color:#c77d00">⚠️ pouco volume</b>' : ''}${!m.q ? ' · <span class="muted">preço pouco fiável</span>' : ''}</div>`;
 }
 function pmBlock() {
@@ -857,9 +863,9 @@ function pmBlock() {
   const cov = all.length ? ` Hoje e amanhã, ${wm} de ${all.length} seleções têm mercado no Polymarket${all.some(c => c.pm && c.pm.kp != null) ? ` e ${all.filter(c => c.pm && c.pm.kp != null).length} também no Kalshi` : ''} (as outras passam só pelos filtros do Boss).` : '';
   const row = (t, a) => a.n ? `<div class="why"><span>${t}</span><b>${pct(a.hit)} <span class="muted small">(${a.n}; prometiam ${pct(a.prom)}, mercado ${pct(a.mkt)})</span></b></div>` : `<div class="why"><span>${t}</span><b class="muted">sem resultados ainda</b></div>`;
   return `<div class="pn">${pnH('🏛️ Filtro final · Polymarket + Kalshi', pmFresh() ? '<span class="pos">ligado</span>' : '<span class="neg">sem dados recentes</span>')}
-    <div class="small">O preço no Polymarket (e no Kalshi, quando o jogo lá existe) é a probabilidade que o dinheiro apostado dá; com os dois, conta a média. Quando um Mister promete 3 ou mais pontos acima do mercado, a seleção sai do boletim. Em jogos de futebol com menos de 50 mil $ apostados, a confiança desce 3 pontos. ${esc(st)}.${cov}</div>
-    ${row('Seleções que o mercado confirmou', S.ok)}${row('Seleções cortadas pelo mercado (se tivessem entrado)', S.cut)}
-    <div class="small muted" style="margin-top:6px">No estudo às cegas (264 palpites do Zé): com o mercado de acordo acertou 84–89%; com o Zé 3+ pontos acima, 59%. Noutro teste (1887 jogos de ténis, NBA, NHL, NFL, UFC e Euroliga): quando o Polymarket dava 75%, acertou 75%; quando dava 85%, acertou 85%.</div></div>`;
+    <div class="small">O preço no Polymarket é a probabilidade que o dinheiro apostado dá (o Kalshi entra quando o Polymarket ainda não tem preço fiável). Quando um Mister promete 3 ou mais pontos acima do mercado, a seleção sai do boletim. ${esc(st)}.${cov}</div>
+    ${row('Seleções que o mercado confirmou', S.ok)}${row('Seleções cortadas pelo mercado (se tivessem entrado)', S.cut)}${row('👀 Cortes com a casa a favor (observação)', S.hb)}
+    <div class="small muted" style="margin-top:6px">No estudo às cegas (264 palpites do Zé): com o mercado de acordo acertou 84–89%; com o Zé 3+ pontos acima, 59%. Estudo de sinais (4800 jogos, 18/10–02/12): o mercado acerta o mesmo que as casas e não esconde apostas com lucro — mexidas de preço, azarões apoiados e «o mercado gosta mais do que a casa» deram prejuízo. Serve como árbitro para cortar exageros, não como dica para apostar.</div></div>`;
 }
 function legRow(c, opts) {
   const o = opts || {};

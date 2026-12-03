@@ -61,7 +61,8 @@ function pmTag(c) {
   const v = m.vol >= 1e6 ? (m.vol / 1e6).toFixed(1).replace('.', ',') + ' M$' : Math.round(m.vol / 1000) + ' mil $';
   const how = m.cut ? `<b class="neg">🔻 mercado discorda</b>` : m.gap <= -0.03 ? `<b class="pos">✅ mercado ainda mais confiante</b>` : `<b class="pos">✅ mercado confirma</b>`;
   const mk = m.kp != null ? `Polymarket ${pct(m.pp)} · Kalshi ${pct(m.kp)}` : `Polymarket ${pct(m.pp != null ? m.pp : m.p)}`;
-  const split = m.split != null && m.split >= 0.05 ? ' · <b style="color:#c77d00">⚖️ os dois mercados divergem</b>' : '';
+  const split = (m.split != null && m.split >= 0.05 ? ' · <b style="color:#c77d00">⚖️ os dois mercados divergem</b>' : '')
+    + (m.cut && m.hb ? ` · <b style="color:#c77d00">👀 casa a favor (${pct(m.house)}) — em observação</b>` : '');
   return `<div class="small" style="margin-top:2px">${how} · ${mk} · ${v} apostados${split}${m.low ? ' · <b style="color:#c77d00">⚠️ pouco volume</b>' : ''}${!m.q ? ' · <span class="muted">preço pouco fiável</span>' : ''}</div>`;
 }
 function pmBlock() {
@@ -70,9 +71,9 @@ function pmBlock() {
   const cov = all.length ? ` Hoje e amanhã, ${wm} de ${all.length} seleções têm mercado no Polymarket${all.some(c => c.pm && c.pm.kp != null) ? ` e ${all.filter(c => c.pm && c.pm.kp != null).length} também no Kalshi` : ''} (as outras passam só pelos filtros do Boss).` : '';
   const row = (t, a) => a.n ? `<div class="why"><span>${t}</span><b>${pct(a.hit)} <span class="muted small">(${a.n}; prometiam ${pct(a.prom)}, mercado ${pct(a.mkt)})</span></b></div>` : `<div class="why"><span>${t}</span><b class="muted">sem resultados ainda</b></div>`;
   return `<div class="pn">${pnH('🏛️ Filtro final · Polymarket + Kalshi', pmFresh() ? '<span class="pos">ligado</span>' : '<span class="neg">sem dados recentes</span>')}
-    <div class="small">O preço no Polymarket (e no Kalshi, quando o jogo lá existe) é a probabilidade que o dinheiro apostado dá; com os dois, conta a média. Quando um Mister promete 3 ou mais pontos acima do mercado, a seleção sai do boletim. Em jogos de futebol com menos de 50 mil $ apostados, a confiança desce 3 pontos. ${esc(st)}.${cov}</div>
-    ${row('Seleções que o mercado confirmou', S.ok)}${row('Seleções cortadas pelo mercado (se tivessem entrado)', S.cut)}
-    <div class="small muted" style="margin-top:6px">No estudo às cegas (264 palpites do Zé): com o mercado de acordo acertou 84–89%; com o Zé 3+ pontos acima, 59%. Noutro teste (1887 jogos de ténis, NBA, NHL, NFL, UFC e Euroliga): quando o Polymarket dava 75%, acertou 75%; quando dava 85%, acertou 85%.</div></div>`;
+    <div class="small">O preço no Polymarket é a probabilidade que o dinheiro apostado dá (o Kalshi entra quando o Polymarket ainda não tem preço fiável). Quando um Mister promete 3 ou mais pontos acima do mercado, a seleção sai do boletim. ${esc(st)}.${cov}</div>
+    ${row('Seleções que o mercado confirmou', S.ok)}${row('Seleções cortadas pelo mercado (se tivessem entrado)', S.cut)}${row('👀 Cortes com a casa a favor (observação)', S.hb)}
+    <div class="small muted" style="margin-top:6px">No estudo às cegas (264 palpites do Zé): com o mercado de acordo acertou 84–89%; com o Zé 3+ pontos acima, 59%. Estudo de sinais (4800 jogos, 18/10–02/12): o mercado acerta o mesmo que as casas e não esconde apostas com lucro — mexidas de preço, azarões apoiados e «o mercado gosta mais do que a casa» deram prejuízo. Serve como árbitro para cortar exageros, não como dica para apostar.</div></div>`;
 }
 function legRow(c, opts) {
   const o = opts || {};
