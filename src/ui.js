@@ -75,6 +75,17 @@ function pmBlock() {
     ${row('Seleções que o mercado confirmou', S.ok)}${row('Seleções cortadas pelo mercado (se tivessem entrado)', S.cut)}${row('👀 Cortes com a casa a favor (observação)', S.hb)}
     <div class="small muted" style="margin-top:6px">No estudo às cegas (264 palpites do Zé): com o mercado de acordo acertou 84–89%; com o Zé 3+ pontos acima, 59%. Estudo de sinais (4800 jogos, 18/10–02/12): o mercado acerta o mesmo que as casas e não esconde apostas com lucro — mexidas de preço, azarões apoiados e «o mercado gosta mais do que a casa» deram prejuízo. Serve como árbitro para cortar exageros, não como dica para apostar.</div></div>`;
 }
+function bandBlock() {
+  const B = bandStats(STATE.F), cell = g => g.n ? `<div><b class="${g.w / g.n >= g.P / g.n - 0.02 ? 'pos' : 'neg'}">${pct(g.w / g.n)}</b><div class="muted small">${g.n} · dava ${pct(g.P / g.n)}</div></div>` : '<div class="muted small">—</div>';
+  const grid = 'display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line, rgba(0,0,0,.08))';
+  const any = B.rows.some(r => r.in.n || r.out.n);
+  const mis = Object.entries(B.byMi).filter(([, g]) => g.n).map(([k, g]) => `<div class="why"><span>${esc(MI[k] ? MI[k].n : k)}</span><b>${pct(g.w / g.n)} <span class="muted small">(${g.n}; dava ${pct(g.P / g.n)})</span></b></div>`).join('');
+  return `<div class="pn">${pnH('🎯 Até onde seguir?', '')}
+    <div class="small">Seleções que passaram todos os filtros, por confiança do Boss: as que entraram no boletim e as que ficaram fora (por regra de 1 por jogo, 2 por Mister, máximo de seleções…). A última linha são as que ficaram logo abaixo do mínimo. Verde = acerta o que o Boss dava (ou mais).</div>
+    ${any ? `<div style="${grid}" class="small muted"><span>Confiança</span><span>No boletim</span><span>Fora do boletim</span></div>` + B.rows.map(r => `<div style="${grid}"><span class="small">${r.lab}</span>${cell(r.in)}${cell(r.out)}</div>`).join('') : '<div class="small muted" style="margin-top:6px">Ainda sem resultados: as seleções passam a contar aqui a partir de agora, à medida que os jogos acabam.</div>'}
+    ${mis ? `<div class="small" style="margin-top:8px"><b>Por Mister</b> (todas as que passaram o filtro)</div>${mis}` : ''}
+    <div class="small muted" style="margin-top:6px">Com 30+ seleções numa linha já dá para confiar no número; com menos, é sorte ou azar.</div></div>`;
+}
 function legRow(c, opts) {
   const o = opts || {};
   return `<div class="leg ${c.why ? 'cut' : ''}" style="grid-template-columns:auto 1fr auto">${mdot(c.M || MI[c.mi], 34)}
@@ -237,7 +248,7 @@ function viewStats() {
       ${B.legs ? attr('Seleções certas', B.legW / B.legs * 100, 'var(--c-green)', `${B.legW}/${B.legs} · prometia ${pct(B.legP)}`) : ''}
       <div class="why"><span>Arquivo do Boss (seleções decididas guardadas)</span><b>${archCount()}</b></div>
       <div class="why"><span>Boletins guardados</span><b>${Object.keys(SLIPS).length}</b></div></div>
-      ${pmBlock()}
+      ${pmBlock()}${bandBlock()}
       ${learnBlock()}
       <div class="pn">${pnH(`${ic('filter')} O filtro tinha razão?`, B.cuts ? B.cuts + ' cortes decididos' : '')}
       ${B.cuts ? `${attr('Cortadas que falharam mesmo', B.cutLost / B.cuts * 100, 'var(--c-red)', `${B.cutLost}/${B.cuts}`)}<div class="small muted">Os Misters davam-lhes ${pct(B.cutP)} em média; ${B.cutLost / B.cuts > 1 - B.cutP ? '<b class="pos">falharam mais do que isso: o corte ajudou.</b>' : 'falharam menos do que isso: por agora o corte não ajudou (precisa de mais resultados).'}</div>` : '<div class="small muted">Quando houver cortes decididos, mostro se o Boss tinha razão em cortá-los.</div>'}</div>`;
@@ -291,7 +302,7 @@ function spaceBlock() {
     <div class="small muted" style="margin-top:6px">Todos os Misters do site partilham este espaço do navegador. ${f > 0.8 ? '<b class="neg">Está quase cheio: faz uma cópia de segurança.</b>' : 'Está tudo bem.'}</div></div>`;
 }
 function viewMais() {
-  const T = [['info', 'Como pensa o Boss', 'openHow()'], ['gear', 'Definições', 'openCfg()'], ['save', 'Cópia de segurança', 'openBackup()'], ['copy', 'Relatório', 'copyReport()']];
+  const T = [['info', 'Como pensa o Boss', 'openHow()'], ['gear', 'Definições', 'openCfg()'], ['save', 'Cópia e análise', 'openBackup()'], ['copy', 'Relatório', 'copyReport()']];
   if (!isStandalone()) T.push(['phone', 'Instalar app', 'openInstall()']);
   return `<div class="tiles" style="margin-top:14px">${T.map(([i, l, f]) => `<div class="tile" onclick="${f}">${ic(i)}<b>${l}</b></div>`).join('')}</div>
    ${spaceBlock()}
@@ -321,12 +332,18 @@ function saveCfg() {
   LS.set('cfg', CFG); closeSheet(); compute(); render(); toast('Guardado');
 }
 function openBackup() {
-  openSheet('Cópia de segurança', `<p class="small">Guarda os boletins e o registo do Boss num ficheiro. Os dados de cada Mister guardam-se na cópia de segurança de cada um.</p>
-   <button class="btn fill full" onclick="exportAll()">${ic('download')} Exportar</button>
+  openSheet('Cópia de segurança e análise', `<p class="small">Guarda os boletins, os cortes e o que o Boss aprendeu num ficheiro. Os dados de cada Mister guardam-se na cópia de segurança de cada um.</p>
+   <button class="btn fill full" onclick="exportAll()">${ic('download')} Exportar cópia</button>
+   <p class="small" style="margin-top:14px"><b>Para análise:</b> todas as decisões do Boss (o que passou, o que cortou e porquê, mercado, casa, resultado), os boletins e as estatísticas de cada Mister. Envia o ficheiro na conversa para uma análise a fundo.</p>
+   <button class="btn fill full" onclick="exportAnalysis()">${ic('download')} Ficheiro de análise (JSON)</button>
+   <button class="btn full" style="margin-top:8px" onclick="exportCSV()">${ic('download')} Tabela de decisões (Excel / CSV)</button>
    <label class="f" style="margin-top:14px">Importar</label><input type="file" accept=".json" class="in" onchange="importAll(this)">`, true);
 }
-function exportAll() { const data = { cfg: CFG, slips: SLIPS, cuts: CUTS }; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'mister-boss', ver: APP_VER, t: Date.now(), data })], { type: 'application/json' })); a.download = 'mister-boss-copia-' + ymd(Date.now()) + '.json'; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 1000); }
-function importAll(inp) { const f = inp.files && inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { const j = JSON.parse(r.result); if (j.app !== 'mister-boss') throw new Error('não é uma cópia do Mister Boss'); LS.set('cfg', j.data.cfg); LS.set('slips', j.data.slips); LS.set('cuts', j.data.cuts); toast('Importado'); setTimeout(() => location.reload(), 600); } catch (e) { toast(esc(e.message)); } }; r.readAsText(f); }
+function saveFile(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
+function exportAll() { const data = { cfg: CFG, slips: SLIPS, cuts: CUTS, pass: PASS, hist: LS.get('hist', {}) }; saveFile('mister-boss-copia-' + ymd(Date.now()) + '.json', JSON.stringify({ app: 'mister-boss', ver: APP_VER, t: Date.now(), data }), 'application/json'); }
+function exportAnalysis() { const F = STATE ? STATE.F : feeds(); saveFile('mister-boss-analise-' + ymd(Date.now()) + '.json', JSON.stringify(analysisPack(F)), 'application/json'); toast('Ficheiro de análise guardado'); }
+function exportCSV() { const F = STATE ? STATE.F : feeds(), rows = decisionRows(F); if (!rows.length) return toast('Ainda não há decisões guardadas'); saveFile('mister-boss-decisoes-' + ymd(Date.now()) + '.csv', toCSV(rows), 'text/csv;charset=utf-8'); toast(rows.length + ' decisões exportadas'); }
+function importAll(inp) { const f = inp.files && inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { const j = JSON.parse(r.result); if (j.app !== 'mister-boss') throw new Error('não é uma cópia do Mister Boss'); LS.set('cfg', j.data.cfg); LS.set('slips', j.data.slips); LS.set('cuts', j.data.cuts); if (j.data.pass) LS.set('pass', j.data.pass); if (j.data.hist) LS.set('hist', j.data.hist); toast('Importado'); setTimeout(() => location.reload(), 600); } catch (e) { toast(esc(e.message)); } }; r.readAsText(f); }
 /* ---------- instalar ---------- */
 let DEFER_INSTALL = null;
 const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
@@ -342,5 +359,5 @@ document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.data
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== VIEW) { VIEW = v; render(); } });
 window.addEventListener('focus', () => { if (!BUSY) { compute(); render(); } });   // voltar de um Mister: lê outra vez
 compute(); render();
-if (!pmFresh()) fetchPM().then(ok => { if (ok) { compute(); render(); } });   // filtro final: ler o mercado ao abrir
+if (!pmFresh()) Promise.all([fetchPM(), fetchHouse()]).then(([ok]) => { if (ok) { compute(); render(); } });   // filtro final: ler o mercado ao abrir
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
