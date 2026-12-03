@@ -316,7 +316,7 @@ body.busy .top:after{content:"";position:absolute;left:0;right:0;bottom:0;height
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.0';
+const APP_VER = '1.6.1';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -473,7 +473,7 @@ function dayCands(F, G, key) {
       const t0 = new Date(l.d).getTime(); if (!(t0 > now + 10 * 60e3) || dayOf(l.d) !== key) return;
       const J = judge(G, mk, l), old = f.t && now - f.t > STALE_H * 3600e3;
       const PJ = pmJudge(l, mk, J.pb); J.pb = PJ.pb; J.pm = PJ.pm;
-      out.push(Object.assign({}, l, J, { mi: mk, M: MI[mk], why: old ? `dados do ${MI[mk].n} com mais de ${STALE_H} h: toca em ↻ para atualizar` : J.weak ? 'zona fraca: este Mister falha aqui mais do que promete' : J.pm && J.pm.cut ? `mercado discorda: o Polymarket dá ${pct(J.pm.p)} e o ${MI[mk].n} ${pct(l.p)}` : J.pb < CFG.minLeg ? `abaixo de ${pct(CFG.minLeg)} depois do filtro` : null }));
+      out.push(Object.assign({}, l, J, { mi: mk, M: MI[mk], why: old ? `dados do ${MI[mk].n} com mais de ${STALE_H} h: toca em ↻ para atualizar` : J.weak ? 'zona fraca: este Mister falha aqui mais do que promete' : J.pm && J.pm.cut ? `mercado discorda: ${J.pm.n === 2 ? `os mercados dão ${pct(J.pm.p)} (Polymarket ${pct(J.pm.pp)}, Kalshi ${pct(J.pm.kp)})` : J.pm.kp != null && J.pm.pp !== J.pm.p ? `o Kalshi dá ${pct(J.pm.p)}` : `o Polymarket dá ${pct(J.pm.p)}`} e o ${MI[mk].n} ${pct(l.p)}` : J.pb < CFG.minLeg ? `abaixo de ${pct(CFG.minLeg)} depois do filtro` : null }));
     });
   });
   return out.sort((a, b) => b.pb - a.pb);
@@ -538,8 +538,8 @@ async function fetchPM() {
     if (!j || !Array.isArray(j.games)) throw new Error('formato');
     const now = Date.now();
     const games = j.games.filter(g => { const t = Date.parse(g.start); return t > now - 6 * 3600e3 && t < now + 48 * 3600e3; })
-      .map(g => ({ s: g.sport, t: g.teams, d: g.start, v: g.volume, ml: g.ml, sp: (g.spreads || []).slice().sort((a, b) => (b.vol || 0) - (a.vol || 0)).slice(0, 40), tt: g.totals || [], b: g.btts }));
-    PM = { at: j.updated_at, st: j.status, fetched: now, games };
+      .map(g => ({ s: g.sport, t: g.teams, d: g.start, v: g.volume, ml: g.ml, sp: (g.spreads || []).slice().sort((a, b) => (b.vol || 0) - (a.vol || 0)).slice(0, 40), tt: g.totals || [], b: g.btts, k: g.kalshi ? { ml: g.kalshi.ml, q: g.kalshi.q, v: g.kalshi.vol } : null }));
+    PM = { at: j.updated_at, st: j.status, fetched: now, games, ks: j.kalshi ? j.kalshi.status : null };
     try { LS.set('pm', PM); } catch (e) { PM.games = games.slice(0, 400); try { LS.set('pm', PM); } catch (e2) {} }
     return true;
   } catch (e) { if (PM) PM.err = String(e.message || e); return false; }
@@ -585,14 +585,16 @@ function pmGame(l, mi) {
 function pmProb(l, mi) {
   const B = pmGame(l, mi); if (!B) return null;
   const g = B.g, side = i => g.t[B.flip ? 1 - i : i];                 // nome no Polymarket da equipa 0 (casa/A) ou 1 (fora/B)
-  const mlP = name => { if (!g.ml) return null; const k = Object.keys(g.ml).find(k => k !== 'q' && k !== 'vol' && k !== 'draw' && nameSim(k, name) >= 0.75); return k ? g.ml[k] : null; };
-  const out = (p, q, vol) => p == null ? null : { p: Math.max(0.001, Math.min(0.999, p)), q: q ? 1 : 0, vol: g.v || vol || 0, title: g.t.join(' – ') };
-  const mlQ = g.ml ? g.ml.q : 0;
+  const mlP = (name, ML = g.ml) => { if (!ML) return null; const k = Object.keys(ML).find(k => k !== 'q' && k !== 'vol' && k !== 'draw' && nameSim(k, name) >= 0.75); return k ? ML[k] : null; };
+  const out = (p, q, vol, kp) => p == null ? null : { p: Math.max(0.001, Math.min(0.999, p)), q: q ? 1 : 0, vol: g.v || vol || 0, title: g.t.join(' – '),
+    k: kp == null || !g.k ? null : { p: Math.max(0.001, Math.min(0.999, kp)), q: g.k.q ? 1 : 0, vol: g.k.v || 0 } };
+  const mlQ = g.ml ? g.ml.q : 0, K = g.k ? g.k.ml : null;            // K: o mesmo jogo no Kalshi (só vencedor/empate)
+  const sum = v => v.some(x => x == null) ? null : v.reduce((a, b) => a + b, 0);
   if (mi === 'ze') {
     const k = l.mk, h = mlP(side(0)), a = mlP(side(1)), x = g.ml ? g.ml.draw : null;
-    const P = { '1': h, '2': a, 'X': x };
-    if (/^[12X]$/.test(k)) return out(P[k], mlQ);
-    if (/^(1X|X2|12)$/.test(k)) { const v = k.split('').map(c => P[c]); return v.includes(null) || v.includes(undefined) ? null : out(v[0] + v[1], mlQ); }
+    const P = { '1': h, '2': a, 'X': x }, KP = K ? { '1': mlP(side(0), K), '2': mlP(side(1), K), 'X': K.draw } : {};
+    if (/^[12X]$/.test(k)) return out(P[k], mlQ, 0, KP[k]);
+    if (/^(1X|X2|12)$/.test(k)) { const c = k.split(''), v = sum(c.map(x => P[x])); return v == null ? null : out(v, mlQ, 0, K ? sum(c.map(x => KP[x])) : null); }
     const t = String(k).match(/^([OU])(\d+(?:\.\d+)?)$/);
     if (t) { const m = (g.tt || []).find(x => Math.abs(x.line - +t[2]) < 1e-6); return m ? out(t[1] === 'O' ? m.over : 1 - m.over, m.q) : null; }
     if (k === 'BTTS' && g.b) return out(g.b.yes, g.b.q);
@@ -600,7 +602,7 @@ function pmProb(l, mi) {
   }
   const sel = String(l.sel || ''), idx = mi === 'ko' ? (sel === 'A' ? 0 : sel === 'B' ? 1 : -1) : mi === 'vi' ? (sel === 'a' ? 0 : sel === 'b' ? 1 : -1) : (sel === 'h' ? 0 : sel === 'a' ? 1 : -1);
   const twoWay = { ze: 0, to: 1, gi: 1, lu: 1, ko: 1, vi: 1 }[mi];
-  if (l.mk === 'ml' && idx >= 0 && twoWay && !(g.ml && g.ml.draw != null)) return out(mlP(side(idx)), mlQ);
+  if (l.mk === 'ml' && idx >= 0 && twoWay && !(g.ml && g.ml.draw != null)) return out(mlP(side(idx)), mlQ, 0, K ? mlP(side(idx), K) : null);
   const spreadMk = { to: 'sp', lu: 'sp', gi: 'pl', vi: 'hg' }[mi];
   if (l.mk === spreadMk && idx >= 0 && l.line != null) {
     const team = side(idx), other = side(1 - idx), L = +l.line;
@@ -616,9 +618,13 @@ function pmProb(l, mi) {
 }
 function pmJudge(l, mi, pb) {
   const m = pmProb(l, mi); if (!m) return { pm: null, pb };
-  const gap = l.p - m.p, low = mi === 'ze' && m.vol > 0 && m.vol < PM_LOWVOL;   // só no futebol: no ténis/NBA o pouco volume não piorou o acerto (estudo de 03/12)
-  let nb = m.q ? Math.min(pb, m.p + PM_GAP) : pb; if (low) nb -= 0.03;   // preço pouco fiável não puxa a confiança para baixo
-  return { pm: { p: r3(m.p), q: m.q, vol: Math.round(m.vol), gap: r3(gap), low, cut: m.q && gap >= PM_GAP }, pb: Math.max(0, nb) };
+  // preço de mercado: média dos mercados fiáveis (Polymarket e/ou Kalshi); nenhum fiável → só informa, não mexe
+  const rel = [m.q ? m.p : null, m.k && m.k.q ? m.k.p : null].filter(x => x != null);
+  const mp = rel.length ? rel.reduce((a, b) => a + b, 0) / rel.length : m.p, q = rel.length ? 1 : 0;
+  const gap = l.p - mp, low = mi === 'ze' && m.vol > 0 && m.vol < PM_LOWVOL;   // só no futebol: no ténis/NBA o pouco volume não piorou o acerto (estudo de 03/12)
+  let nb = q ? Math.min(pb, mp + PM_GAP) : pb; if (low) nb -= 0.03;   // preço pouco fiável não puxa a confiança para baixo
+  const split = m.k && m.q && m.k.q ? r3(Math.abs(m.p - m.k.p)) : null;   // os dois mercados entre si
+  return { pm: { p: r3(mp), pp: r3(m.p), kp: m.k ? r3(m.k.p) : null, n: rel.length, split, q, vol: Math.round(m.vol), gap: r3(gap), low, cut: !!q && gap >= PM_GAP }, pb: Math.max(0, nb) };
 }
 function pmStats() {
   const F = STATE ? STATE.F : feeds(), cut = [], ok = [];
@@ -841,15 +847,17 @@ function pmTag(c) {
   const m = c.pm; if (!m) return '';
   const v = m.vol >= 1e6 ? (m.vol / 1e6).toFixed(1).replace('.', ',') + ' M$' : Math.round(m.vol / 1000) + ' mil $';
   const how = m.cut ? `<b class="neg">🔻 mercado discorda</b>` : m.gap <= -0.03 ? `<b class="pos">✅ mercado ainda mais confiante</b>` : `<b class="pos">✅ mercado confirma</b>`;
-  return `<div class="small" style="margin-top:2px">${how} · Polymarket ${pct(m.p)} · ${v} apostados${m.low ? ' · <b style="color:#c77d00">⚠️ pouco volume</b>' : ''}${!m.q ? ' · <span class="muted">preço pouco fiável</span>' : ''}</div>`;
+  const mk = m.kp != null ? `Polymarket ${pct(m.pp)} · Kalshi ${pct(m.kp)}` : `Polymarket ${pct(m.pp != null ? m.pp : m.p)}`;
+  const split = m.split != null && m.split >= 0.05 ? ' · <b style="color:#c77d00">⚖️ os dois mercados divergem</b>' : '';
+  return `<div class="small" style="margin-top:2px">${how} · ${mk} · ${v} apostados${split}${m.low ? ' · <b style="color:#c77d00">⚠️ pouco volume</b>' : ''}${!m.q ? ' · <span class="muted">preço pouco fiável</span>' : ''}</div>`;
 }
 function pmBlock() {
   const S = pmStats(), st = PM && PM.at ? `última leitura às ${hhmm(PM.at)} · ${PM.games ? PM.games.length : 0} jogos` : 'ainda sem leitura';
   const all = Object.values((STATE && STATE.D) || {}).flatMap(d => d.C || []), wm = all.filter(c => c.pm).length;
-  const cov = all.length ? ` Hoje e amanhã, ${wm} de ${all.length} seleções têm mercado no Polymarket (as outras passam só pelos filtros do Boss).` : '';
+  const cov = all.length ? ` Hoje e amanhã, ${wm} de ${all.length} seleções têm mercado no Polymarket${all.some(c => c.pm && c.pm.kp != null) ? ` e ${all.filter(c => c.pm && c.pm.kp != null).length} também no Kalshi` : ''} (as outras passam só pelos filtros do Boss).` : '';
   const row = (t, a) => a.n ? `<div class="why"><span>${t}</span><b>${pct(a.hit)} <span class="muted small">(${a.n}; prometiam ${pct(a.prom)}, mercado ${pct(a.mkt)})</span></b></div>` : `<div class="why"><span>${t}</span><b class="muted">sem resultados ainda</b></div>`;
-  return `<div class="pn">${pnH('🏛️ Filtro final · Polymarket', pmFresh() ? '<span class="pos">ligado</span>' : '<span class="neg">sem dados recentes</span>')}
-    <div class="small">O preço no Polymarket é a probabilidade que o dinheiro apostado dá. Quando um Mister promete 3 ou mais pontos acima do mercado, a seleção sai do boletim. Em jogos de futebol com menos de 50 mil $ apostados, a confiança desce 3 pontos. ${esc(st)}.${cov}</div>
+  return `<div class="pn">${pnH('🏛️ Filtro final · Polymarket + Kalshi', pmFresh() ? '<span class="pos">ligado</span>' : '<span class="neg">sem dados recentes</span>')}
+    <div class="small">O preço no Polymarket (e no Kalshi, quando o jogo lá existe) é a probabilidade que o dinheiro apostado dá; com os dois, conta a média. Quando um Mister promete 3 ou mais pontos acima do mercado, a seleção sai do boletim. Em jogos de futebol com menos de 50 mil $ apostados, a confiança desce 3 pontos. ${esc(st)}.${cov}</div>
     ${row('Seleções que o mercado confirmou', S.ok)}${row('Seleções cortadas pelo mercado (se tivessem entrado)', S.cut)}
     <div class="small muted" style="margin-top:6px">No estudo às cegas (264 palpites do Zé): com o mercado de acordo acertou 84–89%; com o Zé 3+ pontos acima, 59%. Noutro teste (1887 jogos de ténis, NBA, NHL, NFL, UFC e Euroliga): quando o Polymarket dava 75%, acertou 75%; quando dava 85%, acertou 85%.</div></div>`;
 }

@@ -60,15 +60,17 @@ function pmTag(c) {
   const m = c.pm; if (!m) return '';
   const v = m.vol >= 1e6 ? (m.vol / 1e6).toFixed(1).replace('.', ',') + ' M$' : Math.round(m.vol / 1000) + ' mil $';
   const how = m.cut ? `<b class="neg">🔻 mercado discorda</b>` : m.gap <= -0.03 ? `<b class="pos">✅ mercado ainda mais confiante</b>` : `<b class="pos">✅ mercado confirma</b>`;
-  return `<div class="small" style="margin-top:2px">${how} · Polymarket ${pct(m.p)} · ${v} apostados${m.low ? ' · <b style="color:#c77d00">⚠️ pouco volume</b>' : ''}${!m.q ? ' · <span class="muted">preço pouco fiável</span>' : ''}</div>`;
+  const mk = m.kp != null ? `Polymarket ${pct(m.pp)} · Kalshi ${pct(m.kp)}` : `Polymarket ${pct(m.pp != null ? m.pp : m.p)}`;
+  const split = m.split != null && m.split >= 0.05 ? ' · <b style="color:#c77d00">⚖️ os dois mercados divergem</b>' : '';
+  return `<div class="small" style="margin-top:2px">${how} · ${mk} · ${v} apostados${split}${m.low ? ' · <b style="color:#c77d00">⚠️ pouco volume</b>' : ''}${!m.q ? ' · <span class="muted">preço pouco fiável</span>' : ''}</div>`;
 }
 function pmBlock() {
   const S = pmStats(), st = PM && PM.at ? `última leitura às ${hhmm(PM.at)} · ${PM.games ? PM.games.length : 0} jogos` : 'ainda sem leitura';
   const all = Object.values((STATE && STATE.D) || {}).flatMap(d => d.C || []), wm = all.filter(c => c.pm).length;
-  const cov = all.length ? ` Hoje e amanhã, ${wm} de ${all.length} seleções têm mercado no Polymarket (as outras passam só pelos filtros do Boss).` : '';
+  const cov = all.length ? ` Hoje e amanhã, ${wm} de ${all.length} seleções têm mercado no Polymarket${all.some(c => c.pm && c.pm.kp != null) ? ` e ${all.filter(c => c.pm && c.pm.kp != null).length} também no Kalshi` : ''} (as outras passam só pelos filtros do Boss).` : '';
   const row = (t, a) => a.n ? `<div class="why"><span>${t}</span><b>${pct(a.hit)} <span class="muted small">(${a.n}; prometiam ${pct(a.prom)}, mercado ${pct(a.mkt)})</span></b></div>` : `<div class="why"><span>${t}</span><b class="muted">sem resultados ainda</b></div>`;
-  return `<div class="pn">${pnH('🏛️ Filtro final · Polymarket', pmFresh() ? '<span class="pos">ligado</span>' : '<span class="neg">sem dados recentes</span>')}
-    <div class="small">O preço no Polymarket é a probabilidade que o dinheiro apostado dá. Quando um Mister promete 3 ou mais pontos acima do mercado, a seleção sai do boletim. Em jogos de futebol com menos de 50 mil $ apostados, a confiança desce 3 pontos. ${esc(st)}.${cov}</div>
+  return `<div class="pn">${pnH('🏛️ Filtro final · Polymarket + Kalshi', pmFresh() ? '<span class="pos">ligado</span>' : '<span class="neg">sem dados recentes</span>')}
+    <div class="small">O preço no Polymarket (e no Kalshi, quando o jogo lá existe) é a probabilidade que o dinheiro apostado dá; com os dois, conta a média. Quando um Mister promete 3 ou mais pontos acima do mercado, a seleção sai do boletim. Em jogos de futebol com menos de 50 mil $ apostados, a confiança desce 3 pontos. ${esc(st)}.${cov}</div>
     ${row('Seleções que o mercado confirmou', S.ok)}${row('Seleções cortadas pelo mercado (se tivessem entrado)', S.cut)}
     <div class="small muted" style="margin-top:6px">No estudo às cegas (264 palpites do Zé): com o mercado de acordo acertou 84–89%; com o Zé 3+ pontos acima, 59%. Noutro teste (1887 jogos de ténis, NBA, NHL, NFL, UFC e Euroliga): quando o Polymarket dava 75%, acertou 75%; quando dava 85%, acertou 85%.</div></div>`;
 }
