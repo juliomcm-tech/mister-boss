@@ -100,7 +100,7 @@ function legRow(c, opts) {
   const o = opts || {};
   return `<div class="leg ${c.why ? 'cut' : ''}" style="grid-template-columns:auto 1fr auto">${mdot(c.M || MI[c.mi], 34)}
     <div style="min-width:0"><div class="t">${esc(c.lb)}</div><div class="small" style="font-weight:600;color:var(--blue)">${ic('clock')} ${dayLbl(c.d)} · ${hhmm(c.d)}${new Date(c.d).getHours() < DAY_CUT ? ' 🌙 madrugada' : ''}</div><div class="g">${esc(c.gl)} · ${esc(c.mkn || '')}${c.seg ? ' · ' + esc(segKey(c.seg)) : ''}</div>
-    <div class="p">${esc((c.M || MI[c.mi]).n.replace('Mister ', ''))} ${pct(c.p)}${c.pb != null && Math.abs(c.pb - c.p) >= 0.005 ? ` → <b>Boss ${pct(c.pb)}</b>` : c.pb != null ? ' · Boss confirma' : ''}${c.why ? ` · <span class="neg">cortada: ${esc(c.why)}</span>` : ''}</div>${pmTag(c)}</div>
+    <div class="p">${esc((c.M || MI[c.mi]).n.replace('Mister ', ''))} ${pct(c.p)}${c.pb != null && Math.abs(c.pb - c.p) >= 0.005 ? ` → <b>Boss ${pct(c.pb)}</b>` : c.pb != null ? ' · Boss confirma' : ''}${c.why ? ` · <span class="neg">cortada: ${esc(c.why)}</span>` : ''}</div>${pmTag(c)}${o.note || ''}</div>
     <div class="o" style="text-align:right">${c.odd && !c.est ? odd2(c.odd) : '<span class="muted small">odd<br>Betano</span>'}</div></div>`;
 }
 function pastSlip(k, live) {
@@ -241,7 +241,7 @@ function viewSel() {
   if (!C.length) return h + `<div class="pn small muted">Sem seleções de 80%+ para ${DAY === 0 ? 'hoje' : 'amanhã'}${MF === 'all' ? '' : ' neste Mister'}. ${LS.get('last', 0) ? '' : 'Toca em ↻ para pôr os Misters a trabalhar.'}</div>`;
   const ok = ordL(C.filter(c => !c.why)), cut = ordL(C.filter(c => c.why));
   h += ordSeg();
-  h += `<div class="pn">${pnH(`${ic('check')} Passam no filtro · ${dayName(DAY).toLowerCase()}`, ok.length + '')}${ok.map(c => legRow(c) + (inSlip.has(c.mi + '|' + c.id) ? `<div class="small pos" style="margin:-4px 0 8px 46px">${ic('check')} no Boletim do Boss</div>` : c.out ? `<div class="small muted" style="margin:-4px 0 8px 46px">fora do boletim: ${esc(c.out)}</div>` : '')).join('') || '<div class="small muted">Nenhuma.</div>'}</div>`;
+  h += `<div class="pn">${pnH(`${ic('check')} Passam no filtro · ${dayName(DAY).toLowerCase()}`, ok.length + '')}${ok.map(c => legRow(c, { note: inSlip.has(c.mi + '|' + c.id) ? `<div class="small pos" style="margin-top:4px;font-weight:600">${ic('check')} no Boletim do Boss</div>` : c.out ? `<div class="small muted" style="margin-top:4px">fora do boletim: ${esc(c.out)}</div>` : '' })).join('') || '<div class="small muted">Nenhuma.</div>'}</div>`;
   if (cut.length) h += `<div class="pn">${pnH(`${ic('filter')} Cortadas pelo Boss`, cut.length + '')}${cut.map(c => legRow(c)).join('')}</div>`;
   return h + `<div class="small muted" style="margin:6px 4px">«Boss X%» = a probabilidade do Mister corrigida pelo que ele acertou até hoje nesse tipo de aposta e nessa liga. 🌙 = começa de madrugada (até às 6h) e conta como a noite anterior.</div>`;
 }
