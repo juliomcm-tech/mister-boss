@@ -121,6 +121,7 @@ svg.i{width:1.15em;height:1.15em;vertical-align:-.2em;flex:0 0 auto}
 .leg input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue)}
 .leg .t{font:600 1rem/1.2 var(--f)}
 .leg .g{font-size:.76rem;color:var(--mut)}
+.mc{display:inline-flex;gap:2px;vertical-align:-5px;margin-right:5px}.mc img{width:19px;height:19px;border-radius:50%;background:#fff;object-fit:contain;padding:1.5px;box-sizing:border-box;box-shadow:0 1px 3px rgba(0,0,0,.25)}
 .leg .p{font:600 .8rem var(--f);color:var(--blue)}
 .leg input.od{width:100%;background:#fff;border:1px solid var(--frost);border-radius:12px;padding:8px 6px;color:var(--ink);font:700 1rem var(--f);text-align:center}
 .leg input.od.est{color:var(--mut2);background:rgba(255,255,255,.5);border-style:dashed}
@@ -316,7 +317,7 @@ body.busy .top:after{content:"";position:absolute;left:0;right:0;bottom:0;height
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.6';
+const APP_VER = '1.6.7';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -550,6 +551,54 @@ const PM_URL = 'https://raw.githubusercontent.com/juliomcm-tech/mister-mi/data/p
 const PM_GAP = 0.03, PM_LOWVOL = 50000, PM_MAXAGE_H = 3;
 let PM = LS.get('pm', null);
 const MI_SPORT = { ze: 'football', to: 'basketball', gi: 'hockey', lu: 'american_football', ko: 'mma', vi: 'tennis' };
+
+/* ---------- Símbolos das equipas (lista semanal da ESPN gravada pelo robô do Mister Pro; igual em todos os Misters) ---------- */
+const SIM_URL = 'https://raw.githubusercontent.com/juliomcm-tech/mister-pro/dados/simbolos.json';
+const SIM_STOP = new Set('fc cf sc ac as cd sd ud sad club clube de da do del la le the afc ssc us rc rcd ca cp sl vfb vfl tsg sv fk bk if calcio futebol football futbol 1 04 05 sk cs hsc ss uc ce usl fsv gf bc sfk fco foot'.split(' '));
+const SIM_ALIAS = { man: 'manchester', utd: 'united' };
+const SIM_GEN = new Set('united city real athletic atletico sporting town county rovers wanderers albion deportivo sport racing olympique stade union inter internacional nacional dynamo dinamo lisboa'.split(' '));
+const simNorm = s => { const t = String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean).map(w => SIM_ALIAS[w] || w);
+  const k = t.filter(w => !SIM_STOP.has(w) && !/^(18|19|20)\d\d$/.test(w)); return (k.length ? k : t).join(' '); };
+let SIM = null, SIM_C = {};
+function simLoad(onNew) {
+  try { const c = JSON.parse(localStorage.getItem('sim_v1')); if (c && c.t) { SIM = c; if (Date.now() - (c._at || 0) < 3 * 864e5) return; } } catch (e) {}
+  fetch(SIM_URL + '?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
+    if (!j || !j.t) return; j._at = Date.now(); SIM = j; SIM_C = {};
+    try { localStorage.setItem('sim_v1', JSON.stringify(j)); } catch (e) {}
+    if (onNew) onNew();
+  }).catch(() => {});
+}
+/* endereço do símbolo (ou null). Regras: nome exato; senão todas as palavras do nome batem e o nome da lista tem no máximo mais 1;
+   senão todas as palavras do nome da lista (com 2 ou mais) batem e o nosso tem no máximo mais 1. Nunca adivinha com uma palavra genérica. */
+function simLogo(name, sport) {
+  if (!SIM || !name) return null;
+  const sp = sport || 'football', ck = sp + '|' + name; if (ck in SIM_C) return SIM_C[ck];
+  const T = SIM.t[sp] || {}, n = simNorm(name); let p = T[n] || null;
+  if (!p) {
+    const A = n.split(' '), eq = (w, x) => w === x || (w.length >= 5 && x.length >= 5 && (x.startsWith(w) || w.startsWith(x)));
+    let best = 9;
+    for (const key in T) {
+      const B = key.split(' ');
+      const allA = A.every(w => B.some(x => eq(w, x))), allB = B.every(x => A.some(w => eq(w, x)));
+      let extra = 9;
+      if (allA && B.length - A.length <= 1 && !(A.length === 1 && SIM_GEN.has(A[0]))) extra = B.length - A.length;
+      else if (allB && B.length >= 2 && A.length - B.length <= 1) extra = A.length - B.length + 0.5;
+      if (extra < best) { best = extra; p = T[key]; }
+    }
+    // último recurso: uma palavra própria do nome (≥5 letras, não genérica) que seja sozinha o nome de um único clube da lista
+    if (!p) { const H = [...new Set(A.filter(w => w.length >= 5 && !SIM_GEN.has(w) && T[w]).map(w => T[w]))]; if (H.length === 1) p = H[0]; }
+  }
+  return (SIM_C[ck] = p ? SIM.base + p + '&w=80&h=80' : null);
+}
+
+/* os dois símbolos de um jogo (só desportos de equipas; se não houver símbolo, não mostra nada) */
+function miniCrests(c) {
+  const sp = MI_SPORT[c.mi]; if (!sp || sp === 'tennis' || sp === 'mma') return '';
+  const nm = String(c.gl || '').split(/\s+[–-]\s+/); if (nm.length !== 2) return '';
+  const im = nm.map(n => simLogo(n, sp)).map(u => u ? `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()">` : '').join('');
+  return im ? `<span class="mc">${im}</span>` : '';
+}
+
 const pmCompact = g => ({ s: g.sport, t: g.teams, d: g.start, v: g.volume, ml: g.ml, sp: (g.spreads || []).slice().sort((a, b) => (b.vol || 0) - (a.vol || 0)).slice(0, 40), tt: g.totals || [], b: g.btts, k: g.kalshi ? { ml: g.kalshi.ml, q: g.kalshi.q, v: g.kalshi.vol } : null });
 async function fetchPM() {
   try {
@@ -1004,7 +1053,7 @@ function bandBlock() {
 function legRow(c, opts) {
   const o = opts || {};
   return `<div class="leg ${c.why ? 'cut' : ''}" style="grid-template-columns:auto 1fr auto">${mdot(c.M || MI[c.mi], 34)}
-    <div style="min-width:0"><div class="t">${esc(c.lb)}</div><div class="small" style="font-weight:600;color:var(--blue)">${ic('clock')} ${dayLbl(c.d)} · ${hhmm(c.d)}${new Date(c.d).getHours() < DAY_CUT ? ' 🌙 madrugada' : ''}</div><div class="g">${esc(c.gl)} · ${esc(c.mkn || '')}${c.seg ? ' · ' + esc(segKey(c.seg)) : ''}</div>
+    <div style="min-width:0"><div class="t">${esc(c.lb)}</div><div class="small" style="font-weight:600;color:var(--blue)">${ic('clock')} ${dayLbl(c.d)} · ${hhmm(c.d)}${new Date(c.d).getHours() < DAY_CUT ? ' 🌙 madrugada' : ''}</div><div class="g">${miniCrests(c)}${esc(c.gl)} · ${esc(c.mkn || '')}${c.seg ? ' · ' + esc(segKey(c.seg)) : ''}</div>
     <div class="p">${esc((c.M || MI[c.mi]).n.replace('Mister ', ''))} ${pct(c.p)}${c.pb != null && Math.abs(c.pb - c.p) >= 0.005 ? ` → <b>Boss ${pct(c.pb)}</b>` : c.pb != null ? ' · Boss confirma' : ''}${c.why ? ` · <span class="neg">cortada: ${esc(c.why)}</span>` : ''}</div>${pmTag(c)}${o.note || ''}</div>
     <div class="o" style="text-align:right">${c.odd && !c.est ? odd2(c.odd) : '<span class="muted small">odd<br>Betano</span>'}</div></div>`;
 }
@@ -1021,7 +1070,7 @@ function looseBlock(Dd) {
   const why = c => lk ? 'o boletim já está congelado' : c.out || 'não coube no boletim';
   return `<div class="pn">${pnH('🎯 Seleções soltas', L.length + '')}
     <div class="small">Passaram todos os filtros do Boss mas ficaram fora do boletim. Cada uma vale mais ou menos a confiança que tem; juntar muitas no mesmo boletim baixa a probabilidade (5 a 90% ≈ 59%).</div>
-    ${L.slice(0, 8).map(c => `<div class="why" style="align-items:flex-start"><span>${mchip(c.M || MI[c.mi])} <b>${esc(c.lb)}</b><br><span class="muted small">${dayLbl(c.d)} ${hhmm(c.d)} · ${esc(c.gl)} · fora: ${esc(why(c))}</span>${c.pm ? `<br><span class="small ${c.pm.gap <= 0 ? 'pos' : ''}">mercado ${pct(c.pm.p)}</span>` : ''}</span><b>${pct(c.pb)}</b></div>`).join('')}
+    ${L.slice(0, 8).map(c => `<div class="why" style="align-items:flex-start"><span>${mchip(c.M || MI[c.mi])} <b>${esc(c.lb)}</b><br><span class="muted small">${dayLbl(c.d)} ${hhmm(c.d)} · ${miniCrests(c)}${esc(c.gl)} · fora: ${esc(why(c))}</span>${c.pm ? `<br><span class="small ${c.pm.gap <= 0 ? 'pos' : ''}">mercado ${pct(c.pm.p)}</span>` : ''}</span><b>${pct(c.pb)}</b></div>`).join('')}
     ${L.length > 8 ? `<button class="btn full" style="margin-top:8px" onclick="go('jogos')">Ver as ${L.length}</button>` : ''}</div>`;
 }
 function viewInicio() {
@@ -1286,6 +1335,7 @@ document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.data
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== VIEW) { VIEW = v; render(); } });
 window.addEventListener('focus', () => { if (!BUSY) { compute(); render(); } });   // voltar de um Mister: lê outra vez
 compute(); render();
+simLoad(() => render());   // símbolos das equipas (lista partilhada, guardada no telemóvel)
 Promise.all([pmFresh() ? false : fetchPM(), fetchHouse(), fetchClose()]).then(([ok, , cl]) => { if (ok || cl) { compute(); render(); } });   // filtro final: ler o mercado ao abrir
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 

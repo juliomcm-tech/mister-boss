@@ -99,7 +99,7 @@ function bandBlock() {
 function legRow(c, opts) {
   const o = opts || {};
   return `<div class="leg ${c.why ? 'cut' : ''}" style="grid-template-columns:auto 1fr auto">${mdot(c.M || MI[c.mi], 34)}
-    <div style="min-width:0"><div class="t">${esc(c.lb)}</div><div class="small" style="font-weight:600;color:var(--blue)">${ic('clock')} ${dayLbl(c.d)} · ${hhmm(c.d)}${new Date(c.d).getHours() < DAY_CUT ? ' 🌙 madrugada' : ''}</div><div class="g">${esc(c.gl)} · ${esc(c.mkn || '')}${c.seg ? ' · ' + esc(segKey(c.seg)) : ''}</div>
+    <div style="min-width:0"><div class="t">${esc(c.lb)}</div><div class="small" style="font-weight:600;color:var(--blue)">${ic('clock')} ${dayLbl(c.d)} · ${hhmm(c.d)}${new Date(c.d).getHours() < DAY_CUT ? ' 🌙 madrugada' : ''}</div><div class="g">${miniCrests(c)}${esc(c.gl)} · ${esc(c.mkn || '')}${c.seg ? ' · ' + esc(segKey(c.seg)) : ''}</div>
     <div class="p">${esc((c.M || MI[c.mi]).n.replace('Mister ', ''))} ${pct(c.p)}${c.pb != null && Math.abs(c.pb - c.p) >= 0.005 ? ` → <b>Boss ${pct(c.pb)}</b>` : c.pb != null ? ' · Boss confirma' : ''}${c.why ? ` · <span class="neg">cortada: ${esc(c.why)}</span>` : ''}</div>${pmTag(c)}${o.note || ''}</div>
     <div class="o" style="text-align:right">${c.odd && !c.est ? odd2(c.odd) : '<span class="muted small">odd<br>Betano</span>'}</div></div>`;
 }
@@ -116,7 +116,7 @@ function looseBlock(Dd) {
   const why = c => lk ? 'o boletim já está congelado' : c.out || 'não coube no boletim';
   return `<div class="pn">${pnH('🎯 Seleções soltas', L.length + '')}
     <div class="small">Passaram todos os filtros do Boss mas ficaram fora do boletim. Cada uma vale mais ou menos a confiança que tem; juntar muitas no mesmo boletim baixa a probabilidade (5 a 90% ≈ 59%).</div>
-    ${L.slice(0, 8).map(c => `<div class="why" style="align-items:flex-start"><span>${mchip(c.M || MI[c.mi])} <b>${esc(c.lb)}</b><br><span class="muted small">${dayLbl(c.d)} ${hhmm(c.d)} · ${esc(c.gl)} · fora: ${esc(why(c))}</span>${c.pm ? `<br><span class="small ${c.pm.gap <= 0 ? 'pos' : ''}">mercado ${pct(c.pm.p)}</span>` : ''}</span><b>${pct(c.pb)}</b></div>`).join('')}
+    ${L.slice(0, 8).map(c => `<div class="why" style="align-items:flex-start"><span>${mchip(c.M || MI[c.mi])} <b>${esc(c.lb)}</b><br><span class="muted small">${dayLbl(c.d)} ${hhmm(c.d)} · ${miniCrests(c)}${esc(c.gl)} · fora: ${esc(why(c))}</span>${c.pm ? `<br><span class="small ${c.pm.gap <= 0 ? 'pos' : ''}">mercado ${pct(c.pm.p)}</span>` : ''}</span><b>${pct(c.pb)}</b></div>`).join('')}
     ${L.length > 8 ? `<button class="btn full" style="margin-top:8px" onclick="go('jogos')">Ver as ${L.length}</button>` : ''}</div>`;
 }
 function viewInicio() {
@@ -381,5 +381,6 @@ document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.data
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== VIEW) { VIEW = v; render(); } });
 window.addEventListener('focus', () => { if (!BUSY) { compute(); render(); } });   // voltar de um Mister: lê outra vez
 compute(); render();
+simLoad(() => render());   // símbolos das equipas (lista partilhada, guardada no telemóvel)
 Promise.all([pmFresh() ? false : fetchPM(), fetchHouse(), fetchClose()]).then(([ok, , cl]) => { if (ok || cl) { compute(); render(); } });   // filtro final: ler o mercado ao abrir
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
