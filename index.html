@@ -14,7 +14,7 @@
 :root{
   --ink:#10241a; --ink2:#2f4a3b; --mut:#647a6d; --mut2:#a3b8ab;
   --glass:rgba(255,255,255,.62); --glass2:rgba(255,255,255,.82); --gline:rgba(255,255,255,.9); --gshade:rgba(0,0,0,.18);
-  --blue:#2b8f55; --blue2:#45b073; --deep:#164f30; --ice:#eef7f1; --frost:#d3eadb;
+  --bet-c:#1f7a46; --blue:#2b8f55; --blue2:#45b073; --deep:#164f30; --ice:#eef7f1; --frost:#d3eadb;
   --teal:#2b8f55; --neon:#e0a526;
   --c-blue:#2b8f55; --c-green:#1e8a4a; --c-orange:#c98a12; --c-red:#c62839; --c-purple:#5a6f63; --c-yellow:#b07d00;
   --pos:#1e8a4a; --neg:#c62839; --edge2:rgba(0,0,0,.12);
@@ -317,7 +317,7 @@ body.busy .top:after{content:"";position:absolute;left:0;right:0;bottom:0;height
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.9';
+const APP_VER = '1.6.10';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -804,7 +804,7 @@ function runMister(M, onStep) {
 }
 async function refreshAll() {
   if (BUSY) return; BUSY = true; document.body.classList.add('busy');
-  try { proLoad(); } catch (e) {}   // endereços Betano (robô do Pro)
+  try { betLoad(true); } catch (e) {}   // endereços Betano (robô do Pro)
   const btn = $('#btnRefresh'); if (btn) btn.classList.add('spin');
   const res = {};
   try {
@@ -1003,29 +1003,54 @@ function bandBlock() {
     ${mis ? `<div class="small" style="margin-top:8px"><b>Por Mister</b> (todas as que passaram o filtro)</div>${mis}` : ''}
     <div class="small muted" style="margin-top:6px">Com 30+ seleções numa linha já dá para confiar no número; com menos, é sorte ou azar.</div></div>`;
 }
-/* Betano: «Betano ↗» abre o jogo (endereço guardado pelo robô do Mister Pro, só futebol das ligas dele) ou a Betano,
-   e copia o nome do jogo para colar na pesquisa da app. Nunca aposta sozinho: quem confirma é sempre o Júlio. */
-const PRO_URL = () => `https://raw.githubusercontent.com/juliomcm-tech/mister-pro/dados/pro.json?t=${Date.now()}`;
-let PROBL = LS.get('probl', null);
-async function proLoad() { try { const r = await fetch(PRO_URL(), { cache: 'no-store' }); if (r.ok) { const j = await r.json(); PROBL = (j.jogos || []).filter(x => x.bl).map(x => ({ c: x.casa, f: x.fora, t: x.t, bl: x.bl })); LS.set('probl', PROBL, true); } } catch (e) {} }
-const tokB = s => simNorm(s).split(' ').filter(w => w.length >= 3);
-const igualB = (a, b) => { const A = tokB(a), B = tokB(b); return A.some(w => B.some(x => x === w || (w.length >= 5 && x.length >= 5 && (x.startsWith(w) || w.startsWith(x))))); };
-function betanoLink(gl, d) {
-  const nm = String(gl || '').split(/\s+[–-]\s+/); if (nm.length !== 2) return null;
-  const j = (PROBL || []).find(x => Math.abs(Date.parse(x.t) - new Date(d).getTime()) < 4 * 3600e3 && igualB(x.c, nm[0]) && igualB(x.f, nm[1]));
-  return j ? j.bl : null;
+/* ---------- 🎟️ Betano ↗ (igual em todos os Misters) ----------
+   Abre o jogo na Betano (endereço que o robô do Mister Pro guarda junto com as odds; só futebol das ligas dele)
+   ou, se não houver, a página da Betano; e copia o nome do jogo para colar na pesquisa da app.
+   Nunca aposta sozinho: quem confirma a aposta é sempre o Júlio. */
+const BET_PRO = 'https://raw.githubusercontent.com/juliomcm-tech/mister-pro/dados/pro.json';
+let BET_L = null;
+function betLoad(force) {
+  try { BET_L = JSON.parse(localStorage.getItem('betano_links_v1')); } catch (e) {}
+  if (!force && BET_L && Date.now() - BET_L.at < 2 * 3600e3) return;
+  if (typeof fetch !== 'function') return;
+  fetch(BET_PRO + '?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
+    if (!j) return;
+    BET_L = { at: Date.now(), j: (j.jogos || []).filter(x => x.bl).map(x => [x.casa, x.fora, x.t, x.bl]) };
+    try { localStorage.setItem('betano_links_v1', JSON.stringify(BET_L)); } catch (e) {}
+  }).catch(() => {});
 }
-async function copiarTxt(txt) {
+const betTok = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/)
+  .filter(w => w.length >= 3 && !/^(fc|cf|sc|ac|cd|sad|club|clube|the|afc|ssc|calcio|futebol|football)$/.test(w));
+const betIgual = (a, b) => { const A = betTok(a), B = betTok(b); return A.some(w => B.some(x => x === w || (w.length >= 5 && x.length >= 5 && (x.startsWith(w) || w.startsWith(x))))); };
+function betUrl(casa, fora, t) {
+  const T = t ? new Date(t).getTime() : NaN;
+  const j = ((BET_L && BET_L.j) || []).find(x => (isNaN(T) || Math.abs(Date.parse(x[2]) - T) < 4 * 3600e3) && betIgual(x[0], casa) && betIgual(x[1], fora));
+  return j && /^https:\/\/www\.betano\.pt\//.test(j[3]) ? j[3] : null;
+}
+async function betCopy(txt) {
   try { await navigator.clipboard.writeText(txt); return true; } catch (e) {}
-  try { const a = document.createElement('textarea'); a.value = txt; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); return true; } catch (e) { return false; }
+  try { const a = document.createElement('textarea'); a.value = txt; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); return true; } catch (e) { return false; }
 }
-async function abrirBetano(gl, d) {
-  const url = betanoLink(gl, d), q = String(gl || '').replace(/\s+[–-]\s+/, ' ');
-  await copiarTxt(q);
-  toast(url ? `A abrir o jogo na Betano · «${q}» copiado` : `Copiei «${q}»: cola na pesquisa da Betano`);
+function betAviso(m) { try { if (typeof toast === 'function') return toast(m); } catch (e) {} try { if (typeof showToast === 'function') return showToast(m); } catch (e) {} }
+async function betAbrir(casa, fora, t) {
+  const url = betUrl(casa, fora, t), q = [casa, fora].filter(Boolean).join(' ');
+  await betCopy(q);
+  betAviso(url ? `A abrir o jogo na Betano · «${q}» copiado` : `Copiei «${q}»: cola na pesquisa da Betano`);
   window.open(url || 'https://www.betano.pt/', '_blank', 'noopener');
 }
-const btnBetano = c => new Date(c.d).getTime() > Date.now() ? `<button class="btn sm" style="margin-top:6px" onclick="event.stopPropagation();abrirBetano(${esc(JSON.stringify(c.gl || ''))},${esc(JSON.stringify(c.d))})">Betano ↗</button>` : '';
+const betAttr = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* botão; t = hora do jogo (some depois do apito). «jogo» pode ser «Casa – Fora» num só texto */
+function betBtn(casa, fora, t, extra) {
+  if (t && new Date(t).getTime() < Date.now()) return '';
+  if (fora == null && /\s[–-]\s/.test(String(casa))) { const p = String(casa).split(/\s+[–-]\s+/); casa = p[0]; fora = p[1]; }
+  return `<button type="button" class="bet-btn" ${extra || ''} onclick="event.stopPropagation();betAbrir(${betAttr(JSON.stringify(casa || ''))},${betAttr(JSON.stringify(fora || ''))},${betAttr(JSON.stringify(t || ''))})">🎟️ <span><i>B</i>etano</span> ↗</button>`;
+}
+const BET_CSS = '.bet-btn{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;border-radius:999px;padding:6px 12px;min-height:34px;font:700 .82rem/1 inherit;font-family:inherit;cursor:pointer;background:#fff;color:var(--bet-c,#222);border:2px solid var(--bet-c,#222);box-shadow:0 2px 6px rgba(0,0,0,.18);white-space:nowrap}'
+  + '.bet-btn i{color:#ff7a00;font-style:italic;font-weight:900}.bet-btn:active{transform:scale(.97)}';
+(function () { try { if (!document.getElementById('betCss')) { const s = document.createElement('style'); s.id = 'betCss'; s.textContent = BET_CSS; document.head.appendChild(s); } } catch (e) {} betLoad(); })();
+
+const copiarTxt = betCopy;
+const btnBetano = c => `<div style="margin-top:6px">${betBtn(c.gl || '', null, c.d)}</div>`;
 async function copiarBoletim() { const Dd = shareDd(); if (!Dd || !Dd.S.legs.length) return; toast(await copiarTxt(slipText(Dd)) ? 'Boletim copiado ✅' : 'Não consegui copiar'); }
 function legRow(c, opts) {
   const o = opts || {};
@@ -1314,7 +1339,6 @@ document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.data
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== VIEW) { VIEW = v; render(); } });
 window.addEventListener('focus', () => { if (!BUSY) { compute(); render(); } });   // voltar de um Mister: lê outra vez
 compute(); render();
-proLoad();   // endereços dos jogos na Betano (robô do Mister Pro)
 simLoad(() => render());   // símbolos das equipas (lista partilhada, guardada no telemóvel)
 Promise.all([pmFresh() ? false : fetchPM(), fetchHouse(), fetchClose()]).then(([ok, , cl]) => { if (ok || cl) { compute(); render(); } });   // filtro final: ler o mercado ao abrir
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
