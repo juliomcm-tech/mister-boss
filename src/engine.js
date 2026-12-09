@@ -7,7 +7,7 @@
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.8';
+const APP_VER = '1.6.9';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -494,6 +494,7 @@ function runMister(M, onStep) {
 }
 async function refreshAll() {
   if (BUSY) return; BUSY = true; document.body.classList.add('busy');
+  try { proLoad(); } catch (e) {}   // endereços Betano (robô do Pro)
   const btn = $('#btnRefresh'); if (btn) btn.classList.add('spin');
   const res = {};
   try {
