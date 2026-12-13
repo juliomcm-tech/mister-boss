@@ -7,7 +7,7 @@
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.11';
+const APP_VER = '1.6.12';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -64,6 +64,9 @@ function zeFeed() {
       const p = it.mk[k]; if (!(p >= 0.80 && p <= 0.985)) return;
       const id = 'ze|' + it.key + '|' + k;
       legs[id] = { id, g: it.key, gl: it.home + ' – ' + it.away, d: it.kick, mk: k, mkn: zeFam(k), lb: zeLabel(k, it.home, it.away), p: r3(p), odd: null, est: true, seg: { lg: it.league || '—' }, st: res ? (ZE_COND[k](res[0], res[1]) ? 'won' : 'lost') : 'open', t: it.t || 0 };
+      // v1.6.12: o Zé marca quem vem de jogo europeu (≤3 dias) — só nota, a confirmar até maio (estudo de 13/12)
+      const eu = it.eu || null, lado = /^1/.test(k) ? 'h' : /^2|^X2$/.test(k) ? 'a' : null;
+      if (eu && lado && eu[lado] != null) legs[id].eu = { eq: lado === 'h' ? it.home : it.away, dias: eu[lado] };
     });
   });
   Object.values((S && S.legs) || {}).forEach(l => {   // o boletim seguro do próprio Zé (também conta para a história dele)

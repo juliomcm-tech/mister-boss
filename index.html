@@ -373,7 +373,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.11';
+const APP_VER = '1.6.12';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -430,6 +430,9 @@ function zeFeed() {
       const p = it.mk[k]; if (!(p >= 0.80 && p <= 0.985)) return;
       const id = 'ze|' + it.key + '|' + k;
       legs[id] = { id, g: it.key, gl: it.home + ' – ' + it.away, d: it.kick, mk: k, mkn: zeFam(k), lb: zeLabel(k, it.home, it.away), p: r3(p), odd: null, est: true, seg: { lg: it.league || '—' }, st: res ? (ZE_COND[k](res[0], res[1]) ? 'won' : 'lost') : 'open', t: it.t || 0 };
+      // v1.6.12: o Zé marca quem vem de jogo europeu (≤3 dias) — só nota, a confirmar até maio (estudo de 13/12)
+      const eu = it.eu || null, lado = /^1/.test(k) ? 'h' : /^2|^X2$/.test(k) ? 'a' : null;
+      if (eu && lado && eu[lado] != null) legs[id].eu = { eq: lado === 'h' ? it.home : it.away, dias: eu[lado] };
     });
   });
   Object.values((S && S.legs) || {}).forEach(l => {   // o boletim seguro do próprio Zé (também conta para a história dele)
@@ -1112,7 +1115,7 @@ function legRow(c, opts) {
   const o = opts || {};
   return `<div class="leg ${c.why ? 'cut' : ''}" style="grid-template-columns:auto 1fr auto">${mdot(c.M || MI[c.mi], 34)}
     <div style="min-width:0"><div class="t">${esc(c.lb)}</div><div class="small" style="font-weight:600;color:var(--blue)">${ic('clock')} ${dayLbl(c.d)} · ${hhmm(c.d)}${new Date(c.d).getHours() < DAY_CUT ? ' 🌙 madrugada' : ''}</div><div class="g">${miniCrests(c)}${esc(c.gl)} · ${esc(c.mkn || '')}${c.seg ? ' · ' + esc(segKey(c.seg)) : ''}</div>
-    <div class="p">${esc((c.M || MI[c.mi]).n.replace('Mister ', ''))} ${pct(c.p)}${c.pb != null && Math.abs(c.pb - c.p) >= 0.005 ? ` → <b>Boss ${pct(c.pb)}</b>` : c.pb != null ? ' · Boss confirma' : ''}${c.why ? ` · <span class="neg">cortada: ${esc(c.why)}</span>` : ''}</div>${pmTag(c)}${o.note || ''}</div>
+    <div class="p">${esc((c.M || MI[c.mi]).n.replace('Mister ', ''))} ${pct(c.p)}${c.pb != null && Math.abs(c.pb - c.p) >= 0.005 ? ` → <b>Boss ${pct(c.pb)}</b>` : c.pb != null ? ' · Boss confirma' : ''}${c.why ? ` · <span class="neg">cortada: ${esc(c.why)}</span>` : ''}</div>${pmTag(c)}${c.eu ? `<div class="small" style="margin-top:3px">🔋 ${esc(c.eu.eq)} vem de jogo europeu (há ${c.eu.dias} d) · <span class="muted">no estudo, estes favoritos ganharam acima do esperado — só nota</span></div>` : ''}${o.note || ''}</div>
     <div class="o" style="text-align:right">${c.odd && !c.est ? odd2(c.odd) : '<span class="muted small">odd<br>Betano</span>'}</div></div>`;
 }
 function pastSlip(k, live) {
