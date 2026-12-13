@@ -367,9 +367,9 @@ async function copyReport() { const t = reportText(); try { await navigator.clip
 function openSheet(title, html, short) { const b = $('#sheetBox'); b.className = 'box' + (short ? ' short' : ''); b.innerHTML = `<div class="sh"><h3>${title}</h3><button class="x" onclick="closeSheet()" aria-label="Fechar">${ic('x')}</button></div>${html}`; $('#sheet').classList.add('on'); b.scrollTop = 0; }
 function closeSheet() { $('#sheet').classList.remove('on'); }
 function spaceBlock() {
-  const U = lsUse(), cap = 5 * 1024 * 1024, kb = n => n < 1024 * 1024 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
+  const U = lsUse(), cap = 10 * 1024 * 1024, kb = n => n < 1024 * 1024 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
   const nm = { to: 'Tó', vi: 'Vi', gi: 'Gi', lu: 'Lu', ko: 'Ko', boss: 'Boss', ze: 'Zé' }, f = U.tot / cap;
-  return `<div class="pn">${pnH(`${ic('save')} Espaço dos Misters neste telemóvel`, kb(U.tot) + ' de ~5 MB')}
+  return `<div class="pn">${pnH(`${ic('save')} Espaço dos Misters neste telemóvel`, kb(U.tot) + ' de ~10 MB')}
     ${attr('Ocupado', Math.min(100, f * 100), f > 0.8 ? 'var(--c-red)' : 'var(--c-green)', pct(f))}
     ${Object.entries(U.by).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<div class="why"><span>${esc(nm[p] || p)}</span><b class="muted">${kb(n)}</b></div>`).join('')}
     <div class="small muted" style="margin-top:6px">Todos os Misters do site partilham este espaço do navegador. ${f > 0.8 ? '<b class="neg">Está quase cheio: faz uma cópia de segurança.</b>' : 'Está tudo bem.'}</div></div>`;

@@ -7,7 +7,7 @@
    «Boletim do Boss» com o melhor do dia de todos os desportos.
    Não mexe em nenhum Mister: só lê o que eles guardam.
    ===================================================================== */
-const APP_VER = '1.6.10';
+const APP_VER = '1.6.11';
 
 /* ---------- utilitários ---------- */
 const $ = s => document.querySelector(s);
@@ -96,7 +96,7 @@ function archive(F) {
   });
   return F;
 }
-function lsUse() { const by = {}; let tot = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), n = (k.length + (localStorage.getItem(k) || '').length) * 2; tot += n; const p = (k.match(/^([a-z]+)_/) || [, 'outros'])[1]; by[p] = (by[p] || 0) + n; } } catch (e) {} return { tot, by }; }
+function lsUse() { const by = {}; let tot = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), n = (k.length + ((window.__lzRawGet ? window.__lzRawGet(k) : localStorage.getItem(k)) || '').length) * 2; tot += n; const p = (k.match(/^([a-z]+)_/) || [, 'outros'])[1]; by[p] = (by[p] || 0) + n; } } catch (e) {} return { tot, by }; }
 const archCount = () => Object.keys(LS.get('hist', {})).length;
 const segKey = s => !s ? '—' : [s.lg, s.cat].filter(Boolean).join(' · ');
 const graded = l => l.st === 'won' || l.st === 'lost';
